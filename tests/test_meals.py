@@ -88,6 +88,8 @@ class TestCustomMeals(unittest.TestCase):
             self.assertEqual(records[0]["carbs_grams"], 60.0)
             self.assertEqual(records[0]["timestamp"], stamp)
 
+            self.assertEqual(meals_path.stat().st_mode & 0o777, 0o640)
+
             delete_custom_meal(stamp, "Pizza", meals_path)
             self.assertEqual([r["food"] for r in load_custom_meals(meals_path)], ["Apple"])
             self.assertTrue(meals_path.read_text(encoding="utf-8").startswith("not json\n"))
