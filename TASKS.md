@@ -10,13 +10,14 @@ Initial project bootstrap and Milestone 1: Interactive Dashboard / Daily & Weekl
 4. Add a meal summary for the day (carbs, and later other stats like fat, calories).
 5. Research: use an external service to add meals from a phone during the day. What is a good free app with an API that supports this?
 
-6. Meal form: search products with `foods.py` (cache first, no search-as-you-type), enter grams or servings, fill in carbs. Later: NEVO (CC BY 4.0) for unpackaged food.
+6. Meal search: add NEVO (CC BY 4.0) for unpackaged food such as fruit and vegetables.
 
 ## Active Bugs / Blockers
 - None.
 
 ## Recently Completed
-- [2026-12-29] `foods.py`: Open Food Facts lookup (products sold in the Netherlands) with a local product cache; not in the meal form yet.
+- [2026-12-29] `foods.py`: Open Food Facts lookup (products sold in the Netherlands) with a local product cache.
+- [2026-12-29] Product search in the meal form: cached products while typing, Open Food Facts on the button, carbs calculated from grams or servings.
 - [2026-12-29] Bug hunt: DST offsets, dropped readings, crashes on bad values, meal loss on append, mg/dL charts, server exposure and cross-site meal POSTs; tests in `tests/test_regressions.py`.
 - [2026-12-29] Logged meals can be edited or deleted from the dashboard ("Logged Meals" list).
 - [2026-12-29] Data gaps: glucose curve and 24-hour overlay break when readings are >30 min apart; periods without readings show `--` instead of the previous period's KPIs.

@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import foods
 from i18n import NL
 from labworks import (
     HBA1C_CACHE_PATH,
@@ -716,7 +717,7 @@ def render_dashboard_html(
     </div>
   </div>
   <div id="meal-modal" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.72); z-index:1000; align-items:center; justify-content:center; padding:1rem;">
-    <div style="background:var(--card); border:1px solid var(--border); border-radius:12px; padding:1.25rem; width:100%; max-width:420px; box-shadow:0 20px 50px rgba(0,0,0,0.45);">
+    <div style="background:var(--card); border:1px solid var(--border); border-radius:12px; padding:1.25rem; width:100%; max-width:420px; max-height:92vh; overflow-y:auto; box-shadow:0 20px 50px rgba(0,0,0,0.45);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.9rem;">
         <h2 id="meal-title-add" style="margin:0; font-size:1.05rem;">Add Custom Meal</h2>
         <h2 id="meal-title-edit" style="display:none; margin:0; font-size:1.05rem;">Edit Meal</h2>
@@ -727,6 +728,22 @@ def render_dashboard_html(
           Food
           <input type="text" id="meal-food" required placeholder="e.g. Oatmeal with banana" style="padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
         </label>
+        <div style="display:flex; flex-direction:column; gap:0.35rem; font-size:0.85rem; color:var(--muted);">
+          <button type="button" id="food-search-btn" style="align-self:flex-start; padding:0.35rem 0.75rem; border-radius:8px; border:1px solid var(--border); background:transparent; color:var(--text); cursor:pointer;">Search products</button>
+          <div id="food-search-status" style="font-size:0.8rem;"></div>
+          <div id="food-results" style="display:none; max-height:11rem; overflow-y:auto; border:1px solid var(--border); border-radius:8px;"></div>
+          <div id="food-amount" style="display:none; gap:0.5rem; flex-wrap:wrap;">
+            <label style="display:flex; flex-direction:column; gap:0.3rem; flex:1; min-width:0;">
+              Amount (grams)
+              <input type="number" id="food-grams" min="0" step="any" inputmode="decimal" style="width:100%; box-sizing:border-box; padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
+            </label>
+            <label id="food-servings-row" style="display:flex; flex-direction:column; gap:0.3rem; flex:1; min-width:0;">
+              Servings
+              <input type="number" id="food-servings" min="0" step="any" inputmode="decimal" style="width:100%; box-sizing:border-box; padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
+            </label>
+          </div>
+          <div style="font-size:0.75rem;">Product data: Open Food Facts (ODbL). Check values against the package.</div>
+        </div>
         <label style="display:flex; flex-direction:column; gap:0.3rem; font-size:0.85rem; color:var(--muted);">
           Carbs (grams)
           <input type="number" id="meal-carbs" required min="0" step="0.1" placeholder="e.g. 45" style="padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
@@ -750,7 +767,7 @@ def render_dashboard_html(
   <div class="container">
     <header>
       <h1>LibreLinkUp Monitor</h1>
-      <div style="display:flex; align-items:center; gap:0.75rem;">
+      <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
         <select id="lang-select" aria-label="Language" style="border:1px solid var(--border); border-radius:999px; background:var(--card); color:var(--text); font-weight:600; padding:0.25rem 0.6rem; font-size:0.8rem; cursor:pointer;">
           <option value="en">English</option>
           <option value="nl">Nederlands</option>
@@ -2212,7 +2229,107 @@ def render_dashboard_html(
       }};
       window.renderMealList();
 
+      // Product lookup: saved products while typing, Open Food Facts only on the button.
+      const searchBtn = document.getElementById("food-search-btn");
+      const searchStatus = document.getElementById("food-search-status");
+      const resultsEl = document.getElementById("food-results");
+      const amountEl = document.getElementById("food-amount");
+      const gramsInput = document.getElementById("food-grams");
+      const servingsInput = document.getElementById("food-servings");
+      let product = null;
+      let searchSeq = 0;
+      let typingTimer = null;
+
+      function resetSearch() {{
+        searchSeq++;
+        clearTimeout(typingTimer);
+        product = null;
+        searchStatus.textContent = "";
+        resultsEl.style.display = "none";
+        resultsEl.replaceChildren();
+        amountEl.style.display = "none";
+      }}
+
+      function applyAmount() {{
+        const grams = parseFloat(gramsInput.value);
+        if (!product || !(grams >= 0)) return;
+        carbsInput.value = Math.round(product.carbs_100g * grams / 10) / 10;
+        foodInput.value = `${{product.label}} ${{grams}} g`;
+      }}
+
+      function pickProduct(item) {{
+        resetSearch();
+        product = item;
+        foodInput.value = item.label;
+        carbsInput.value = "";
+        amountEl.style.display = "flex";
+        document.getElementById("food-servings-row").style.display = item.serving_g ? "flex" : "none";
+        gramsInput.value = item.serving_g || "";
+        servingsInput.value = item.serving_g ? 1 : "";
+        applyAmount();
+        searchStatus.textContent = t("{{c}} g carbs per 100 g", {{ c: item.carbs_100g }});
+        gramsInput.focus();
+      }}
+
+      function showResults(items) {{
+        resultsEl.replaceChildren(...items.map(item => {{
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.style.cssText = "display:block; width:100%; text-align:left; padding:0.45rem 0.65rem; border:none; border-bottom:1px solid var(--border); background:transparent; color:var(--text); cursor:pointer; overflow-wrap:anywhere;";
+          const info = document.createElement("small");
+          info.style.cssText = "display:block; color:var(--muted);";
+          info.textContent = [t("{{c}} g carbs per 100 g", {{ c: item.carbs_100g }}), item.quantity].filter(Boolean).join(" · ");
+          btn.append(item.label, info);
+          btn.addEventListener("click", () => pickProduct(item));
+          return btn;
+        }}));
+        resultsEl.style.display = items.length ? "" : "none";
+      }}
+
+      async function searchFoods(online) {{
+        const query = foodInput.value.trim();
+        const seq = ++searchSeq;
+        if (query.length < 2) {{ showResults([]); searchStatus.textContent = ""; return; }}
+        if (online) {{
+          searchBtn.disabled = true;
+          searchStatus.textContent = t("Searching...");
+        }}
+        try {{
+          const resp = await fetch(`/api/foods?q=${{encodeURIComponent(query)}}${{online ? "&online=1" : ""}}`, {{ headers: {{ "X-Food-Search": "1" }} }});
+          const data = await resp.json();
+          if (seq !== searchSeq) return;
+          if (!resp.ok) throw new Error();
+          showResults(data.products);
+          searchStatus.textContent = online && !data.products.length ? t("No products found.") : "";
+        }} catch (e) {{
+          if (seq === searchSeq && online) searchStatus.textContent = t("Product search is unavailable, try again.");
+        }} finally {{
+          if (online) searchBtn.disabled = false;
+        }}
+      }}
+
+      foodInput.addEventListener("input", () => {{
+        resetSearch();
+        typingTimer = setTimeout(() => searchFoods(false), 250);
+      }});
+      searchBtn.addEventListener("click", () => {{
+        clearTimeout(typingTimer);
+        searchFoods(true);
+      }});
+      gramsInput.addEventListener("input", () => {{
+        const grams = parseFloat(gramsInput.value);
+        if (product?.serving_g) servingsInput.value = grams >= 0 ? Math.round(grams / product.serving_g * 100) / 100 : "";
+        applyAmount();
+      }});
+      servingsInput.addEventListener("input", () => {{
+        const servings = parseFloat(servingsInput.value);
+        if (servings >= 0) gramsInput.value = Math.round(servings * product.serving_g * 10) / 10;
+        applyAmount();
+      }});
+      form.addEventListener("reset", resetSearch);
+
       function openModal() {{
+        resetSearch();
         if (editing) form.reset();
         setEditing(null);
         timeInput.disabled = nowCb.checked;
@@ -2458,6 +2575,37 @@ def serve_dashboard(
                 self.send_error(404, "Not Found")
                 return None
             return super().send_head()
+
+        def do_GET(self) -> None:
+            url = urllib.parse.urlsplit(self.path)
+            if url.path == "/api/foods":
+                self._handle_food_search(urllib.parse.parse_qs(url.query))
+            else:
+                super().do_GET()
+
+        def _handle_food_search(self, params: dict[str, list[str]]) -> None:
+            query = params.get("q", [""])[0].strip()
+            if not 2 <= len(query) <= 100:
+                self._send_json(400, {"error": "q must be 2 to 100 characters"})
+                return
+            online = params.get("online") == ["1"]
+            # A custom header keeps other sites from triggering outgoing searches.
+            if online and self.headers.get("X-Food-Search") != "1":
+                self._send_json(403, {"error": "X-Food-Search header required"})
+                return
+            from meals import load_custom_meals
+
+            try:
+                if online:
+                    products = foods.search_online(query, retry_delays=(2.0, 4.0))
+                else:
+                    products = foods.search_cache(query)
+                logged = [str(m.get("food") or "") for m in load_custom_meals(DEFAULT_MEALS_PATH)]
+            except foods.FETCH_ERRORS as exc:
+                logger.warning("Food search failed: %s", exc)
+                self._send_json(502, {"error": "Product search is unavailable"})
+                return
+            self._send_json(200, {"products": foods.rank(products, logged)})
 
         def do_POST(self) -> None:
             self._handle_meal("add")

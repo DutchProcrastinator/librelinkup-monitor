@@ -207,6 +207,16 @@ NL: dict[str, str] = {
     "e.g. 45": "bijv. 45",
     "Right now": "Nu meteen",
     "Cancel": "Annuleren",
+    "Search products": "Producten zoeken",
+    "Amount (grams)": "Hoeveelheid (gram)",
+    "Servings": "Porties",
+    "Product data: Open Food Facts (ODbL). Check values against the package.": (
+        "Productgegevens: Open Food Facts (ODbL). Controleer de waarden op de verpakking."
+    ),
+    "{c} g carbs per 100 g": "{c} g koolhydraten per 100 g",
+    "Searching...": "Zoeken...",
+    "No products found.": "Geen producten gevonden.",
+    "Product search is unavailable, try again.": "Zoeken is niet beschikbaar, probeer opnieuw.",
     "Save Meal": "Maaltijd opslaan",
     "Edit Meal": "Maaltijd bewerken",
     "Logged Meals": "Ingevoerde maaltijden",

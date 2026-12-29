@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import argparse
 import html
+import http.client
 import json
 import math
 import os
+import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -34,6 +35,11 @@ NUTRIENTS = {
 }
 
 Product = dict[str, Any]
+
+# Everything a failed request can raise (URLError and timeouts are OSErrors).
+FETCH_ERRORS = (OSError, http.client.HTTPException, ValueError)
+# Serializes cache writes; the dashboard server is threaded.
+_CACHE_LOCK = threading.Lock()
 
 
 def _number(value: Any) -> float | None:
@@ -90,15 +96,20 @@ def cache_products(products: list[Product], path: Path = DEFAULT_FOODS_PATH) -> 
     """Add or refresh products in the cache file."""
     if not products:
         return
-    cached = load_cache(path)
-    cached.update({product["code"]: product for product in products})
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_name(path.name + ".tmp")
-    tmp_path.write_text(
-        "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in cached.values()),
-        encoding="utf-8",
-    )
-    os.replace(tmp_path, path)
+    with _CACHE_LOCK:
+        cached = load_cache(path)
+        cached.update({product["code"]: product for product in products})
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_name(path.name + ".tmp")
+        tmp_path.write_text(
+            "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in cached.values()),
+            encoding="utf-8",
+        )
+        if path.exists():
+            from meals import _copy_owner_and_mode  # meals imports dashboard, which imports us
+
+            _copy_owner_and_mode(path, tmp_path)
+        os.replace(tmp_path, path)
 
 
 def search_cache(query: str, path: Path = DEFAULT_FOODS_PATH) -> list[Product]:
@@ -119,7 +130,33 @@ def _fetch(url: str) -> dict[str, Any]:
         return json.load(response)
 
 
-def search_online(query: str, path: Path = DEFAULT_FOODS_PATH) -> list[Product]:
+def label(product: Product) -> str:
+    """Name plus brand, as written into a logged meal."""
+    name, brand = product["name"], product["brands"].split(",")[0].strip()
+    return f"{name} ({brand})" if brand and brand.casefold() not in name.casefold() else name
+
+
+def rank(products: list[Product], logged: list[str], limit: int = 20) -> list[Product]:
+    """Keep products with a carb value, previously logged ones first, each with its label."""
+    seen: set[tuple[str, float]] = set()
+    usable: list[Product] = []
+    for product in products:
+        if product["carbs_100g"] is None:
+            continue
+        item = {**product, "label": label(product)}
+        key = (item["label"].casefold(), item["carbs_100g"])
+        if key not in seen:
+            seen.add(key)
+            usable.append(item)
+    usable.sort(key=lambda item: not any(text.startswith(item["label"]) for text in logged))
+    return usable[:limit]
+
+
+def search_online(
+    query: str,
+    path: Path = DEFAULT_FOODS_PATH,
+    retry_delays: tuple[float, ...] = RETRY_DELAYS,
+) -> list[Product]:
     """Search products sold in the Netherlands, most scanned first, and cache them all."""
     params = {
         "search_terms": query,
@@ -134,11 +171,11 @@ def search_online(query: str, path: Path = DEFAULT_FOODS_PATH) -> list[Product]:
         "fields": "code,product_name,brands,quantity,serving_quantity,nutriments",
     }
     url = f"{SEARCH_URL}?{urllib.parse.urlencode(params)}"
-    for delay in (*RETRY_DELAYS, None):
+    for delay in (*retry_delays, None):
         try:
             data = _fetch(url)
             break
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        except FETCH_ERRORS:
             if delay is None:
                 raise
             time.sleep(delay)
@@ -157,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     search = search_cache if args.offline else search_online
     try:
         products = search(args.query, args.foods_file)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+    except FETCH_ERRORS as exc:
         parser.exit(1, f"Open Food Facts is unavailable: {exc}\n")
     if not products:
         print("No products found.")

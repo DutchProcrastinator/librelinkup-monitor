@@ -56,3 +56,14 @@ def test_search_online_gives_up(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(foods.time, "sleep", lambda _: None)
     with pytest.raises(urllib.error.URLError):
         foods.search_online("brood", tmp_path / "foods.jsonl")
+
+
+def test_rank_drops_unknown_carbs_and_puts_logged_first() -> None:
+    def product(name, carbs, brands="Merk"):
+        return {"code": name, "name": name, "brands": brands, "carbs_100g": carbs}
+
+    ranked = foods.rank(
+        [product("Appel", 12.0), product("Peer", None), product("Skyr", 4.0), product("Skyr", 4.0)],
+        ["Skyr (Merk) 150 g"],
+    )
+    assert [item["label"] for item in ranked] == ["Skyr (Merk)", "Appel (Merk)"]
