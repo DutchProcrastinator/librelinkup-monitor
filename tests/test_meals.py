@@ -79,6 +79,7 @@ class TestCustomMeals(unittest.TestCase):
                 add_custom_meal(food, 80, when, meals_path, glucose_path)
 
             stamp = when.isoformat()
+            meals_path.chmod(0o640)
             update_custom_meal(
                 stamp, "Pizzza", "Pizza", 60, meals_path=meals_path, glucose_path=glucose_path
             )

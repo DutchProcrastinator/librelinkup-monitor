@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import threading
 from dataclasses import dataclass
 from datetime import datetime
@@ -171,7 +172,18 @@ def _rewrite_meal(
 
         tmp_path = meals_path.with_name(meals_path.name + ".tmp")
         tmp_path.write_text("\n".join(kept), encoding="utf-8")
+        _copy_owner_and_mode(meals_path, tmp_path)
         os.replace(tmp_path, meals_path)
+
+
+def _copy_owner_and_mode(source: Path, target: Path) -> None:
+    """Keep the replaced file's permissions; the server may run as another user."""
+    info = source.stat()
+    os.chmod(target, stat.S_IMODE(info.st_mode))
+    try:
+        os.chown(target, info.st_uid, info.st_gid)
+    except PermissionError:
+        pass
 
 
 def update_custom_meal(
