@@ -1,5 +1,7 @@
 # DECISIONS.md — Architecture Decision Log
 
+- [2026-12-29] **Food data** — Open Food Facts (ODbL), filtered on the Netherlands. Every returned product is cached in `~/Documents/.librelink/foods.jsonl` (outside the repo). Searches are explicit, never as-you-type (10/min limit, frequent 503s).
+
 - [2026-12-29] **Server surface** — `--serve` serves only the dashboard file (and `/`), and `/api/meals` requires `Content-Type: application/json` so other websites cannot post meals. No authentication; DNS rebinding is not covered.
 
 - [2026-12-29] **Editing meals** — only `meals.jsonl` entries are editable (`glucose.jsonl` stays read-only). A meal is identified by its raw timestamp + food; `PUT`/`DELETE /api/meals` rewrite the file atomically and keep other lines unchanged.

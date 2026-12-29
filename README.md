@@ -25,6 +25,13 @@ python export.py --output glucose.csv --events-output events.csv
 ```
 Writes readings (timestamp, mmol/L, mg/dL, trend) and optionally meals/notes, including meals logged in `meals.jsonl`. Read-only on the source; `--demo` for sample data.
 
+## Food lookup
+```bash
+python foods.py "volkoren brood"            # search Open Food Facts (Netherlands)
+python foods.py "volkoren brood" --offline  # search only products seen before
+```
+Returned products are cached in `~/Documents/.librelink/foods.jsonl`. Product data © Open Food Facts contributors, [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Values are crowdsourced; check them against the package.
+
 ## Tech Stack
 - Python 3.11+
 

@@ -10,6 +10,9 @@
 - Data there comes from `~/Documents/Projects/LibreLinkUp-Importer` (`librelinkup-importer.timer`, every 5 min).
 - To test without touching real meals, run the server with `HOME` set to a temp dir (`--demo` still reads and writes `~/Documents/.librelink/meals.jsonl`).
 
+## Food Lookup
+- `python foods.py "query"` (`--offline` for cache only). Not yet wired into the dashboard. The product cache was also copied to the LXC data directory.
+
 ## Next Step
 - Pick one (ask user which first): daily meal summary (carbs per day), start/end date-time range picker with calendar, or research a free phone meal-logging app with an API.
 - Files: `TASKS.md`, `dashboard.py`, `meals.py`.
