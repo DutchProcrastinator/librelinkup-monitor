@@ -1,6 +1,7 @@
 # HANDOFF.md
 
 ## Completed
+- Dashboard handles data gaps: curves break at >30 min gaps, empty periods clear the KPIs (`dashboard.py`); verified in browser on synthetic data, 14 tests pass.
 - Dashboard auto-refresh no longer closes the meal form or resets UI: reload is JS-driven and paused while a dialog is open or a text field is focused; meal draft, AGP toggle, hidden legend series, scroll and disclaimer dismissal persist (`dashboard.py`).
 - Meal form now translated (moved its HTML before the i18n pass; added `paused` to `i18n.py`).
 - Verified in browser on demo data (`--demo --serve --port 8765`); 14 tests pass.

@@ -1161,8 +1161,41 @@ def render_dashboard_html(
         : `${{new Date(start).toLocaleDateString(LOCALE, fmt)}} – ${{new Date(end).toLocaleDateString(LOCALE, fmt)}}`;
     }}
 
+    // Readings further apart than this are a gap: the curves are broken, not interpolated.
+    const GAP_MS = 30 * 60000;
+    function withGaps(pts, toXY) {{
+      const out = [];
+      pts.forEach((p, i) => {{
+        const xy = toXY(p);
+        if (i && new Date(p.t) - new Date(pts[i - 1].t) > GAP_MS) out.push({{ x: xy.x, y: null }});
+        out.push(xy);
+      }});
+      return out;
+    }}
+
+    function clearKPIs() {{
+      ['kpi-tir', 'kpi-avg', 'kpi-gmi', 'kpi-cv', 'kpi-daynight', 'kpi-episodes'].forEach(id => {{
+        const el = document.getElementById(id);
+        el.textContent = '--';
+        el.style.color = 'var(--muted)';
+      }});
+      ['kpi-tir-sub', 'kpi-gmi-reliability', 'kpi-gmi-lab-delta', 'kpi-minmax'].forEach(id => {{
+        document.getElementById(id).textContent = '';
+      }});
+      ['bar-vlow', 'bar-low', 'bar-in', 'bar-high', 'bar-vhigh'].forEach(id => {{
+        const bar = document.getElementById(id);
+        bar.style.width = '0%';
+        bar.title = '';
+      }});
+      document.getElementById('kpi-count').textContent = t('{{n}} readings · ', {{ n: 0 }}).replace(' · ', '');
+      renderLabResults(null, null);
+    }}
+
     function updateKPIs(pts) {{
-      if (pts.length === 0) return;
+      if (pts.length === 0) {{
+        clearKPIs();
+        return;
+      }}
       const vals = pts.map(p => p.y);
       const n = vals.length;
       const avg = vals.reduce((a, b) => a + b, 0) / n;
@@ -1311,7 +1344,7 @@ def render_dashboard_html(
       const xSpanHours = Math.max(0.1, (xMax - xMin) / 3600000);
       const toX = (tsMs) => (tsMs - xMin) / 3600000;
 
-      const values = pts.map(p => ({{ x: toX(new Date(p.t).getTime()), y: toDisplayVal(p.y) }}));
+      const values = withGaps(pts, p => ({{ x: toX(new Date(p.t).getTime()), y: toDisplayVal(p.y) }}));
 
       const mealPoints = [];
       const notePoints = [];
@@ -1511,12 +1544,12 @@ def render_dashboard_html(
       const byDay = {{}};
       pts.forEach(p => {{
         if (!byDay[p.day]) byDay[p.day] = [];
-        byDay[p.day].push({{ x: p.hour, y: p.y }});
+        byDay[p.day].push(p);
       }});
       const palette = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#f472b6', '#60a5fa'];
-      const dayDatasets = Object.entries(byDay).map(([day, data], idx) => ({{
+      const dayDatasets = Object.entries(byDay).map(([day, dayPts], idx) => ({{
         label: day,
-        data,
+        data: withGaps(dayPts, p => ({{ x: p.hour, y: p.y }})),
         borderColor: agpEnabled ? 'rgba(148, 163, 184, 0.22)' : palette[idx % palette.length],
         borderWidth: agpEnabled ? 1 : 1.8,
         pointRadius: 0,
