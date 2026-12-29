@@ -1,7 +1,7 @@
 # HANDOFF.md
 
 ## Completed
-- Edit/delete logged meals ("Logged Meals" card, `meals.py`, `PUT`/`DELETE /api/meals`); verified in browser on isolated demo data, 15 tests pass. Not yet deployed to the LXC.
+- Edit/delete logged meals ("Logged Meals" card, `meals.py`, `PUT`/`DELETE /api/meals`); verified in browser on isolated demo data, 15 tests pass. Deployed to the LXC 2026-12-29.
 - Dashboard handles data gaps: curves break at >30 min gaps, empty periods clear the KPIs (`dashboard.py`); verified in browser on synthetic data, 14 tests pass.
 - Dashboard auto-refresh no longer closes the meal form or resets UI: reload is JS-driven and paused while a dialog is open or a text field is focused; meal draft, AGP toggle, hidden legend series, scroll and disclaimer dismissal persist (`dashboard.py`).
 - Meal form now translated (moved its HTML before the i18n pass; added `paused` to `i18n.py`).
