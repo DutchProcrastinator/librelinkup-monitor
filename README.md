@@ -23,10 +23,13 @@ Columns: readings, avg/min/max (mmol/L), TIR / low / high %, GMI %, CV %. Read-o
 ```
 python export.py --output glucose.csv --events-output events.csv
 ```
-Writes readings (timestamp, mmol/L, mg/dL, trend) and optionally meals/notes. Read-only on the source; `--demo` for sample data.
+Writes readings (timestamp, mmol/L, mg/dL, trend) and optionally meals/notes, including meals logged in `meals.jsonl`. Read-only on the source; `--demo` for sample data.
 
 ## Tech Stack
 - Python 3.11+
+
+## Serving
+`python dashboard.py --serve` serves only the dashboard page and the meal API, on `127.0.0.1:8000`. `--host 0.0.0.0` opens it to your network; there is no login, so only do that on a network you trust.
 
 ## Systemd User Service
 Install the unit file from `systemd/` into `~/.config/systemd/user/` and enable the service to run at boot:

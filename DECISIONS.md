@@ -1,5 +1,7 @@
 # DECISIONS.md — Architecture Decision Log
 
+- [2026-12-29] **Server surface** — `--serve` serves only the dashboard file (and `/`), and `/api/meals` requires `Content-Type: application/json` so other websites cannot post meals. No authentication; DNS rebinding is not covered.
+
 - [2026-12-29] **Editing meals** — only `meals.jsonl` entries are editable (`glucose.jsonl` stays read-only). A meal is identified by its raw timestamp + food; `PUT`/`DELETE /api/meals` rewrite the file atomically and keep other lines unchanged.
 
 - [2026-12-11] **Python 3.11+ as primary language** — Matches `librelinkup-importer` and provides strong data/CLI tooling.

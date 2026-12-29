@@ -16,6 +16,7 @@ build/
 *.pdf
 .cache/
 dashboard.html
+dashboard.html.tmp
 
 # Secrets & Environment
 .env
