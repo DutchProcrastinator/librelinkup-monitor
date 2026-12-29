@@ -17,7 +17,12 @@
 - Support reading `glucose.jsonl` without mutating the source file.
 
 ## Verification
-- Run `python -m pytest` (once tests are added) or the relevant CLI/dashboard script to verify output before committing.
+- Run `python -m pytest` (use a throwaway venv if pytest is missing) or the relevant CLI/dashboard script before committing.
+- Try the dashboard with `HOME` set to a temp dir: even `--demo` reads and writes the real `meals.jsonl`.
+
+## Architecture
+- No third-party runtime dependencies. Personal data (meals, product cache) lives in `~/Documents/.librelink`, never in the repo.
+- Open Food Facts: search online only on an explicit action (10/min limit); cache every returned product.
 
 ## Git Hygiene
 - Make small, atomic commits after verified changes.
