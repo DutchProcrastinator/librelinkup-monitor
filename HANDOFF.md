@@ -7,6 +7,8 @@
 - Verified in browser on demo data (`--demo --serve --port 8765`); 14 tests pass.
 
 ## Current State
+- Deployed on the small scripts LXC in `~/Documents/Projects/LibreLinkUp-Monitor` (system unit `librelinkup-monitor.service`, port 8000). Deploy: `git pull --ff-only`, then `systemctl restart librelinkup-monitor`.
+- Data there comes from `~/Documents/Projects/LibreLinkUp-Importer` (`librelinkup-importer.timer`; found disabled on 2026-12-29).
 - Clean working tree on `main`, in sync with `origin`.
 - pytest not installed system-wide; use a throwaway venv.
 
