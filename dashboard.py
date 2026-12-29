@@ -66,6 +66,7 @@ class EventMarker:
     carbs_grams: float | None = None
     carbs_servings: float | None = None
     non_numeric_food: bool = False
+    custom_timestamp: str | None = None  # raw meals.jsonl timestamp; set = editable
 
 
 def resolve_glucose_file(explicit_path: Path | None = None) -> tuple[Path | None, str]:
@@ -241,6 +242,7 @@ def parse_custom_meals_jsonl(path: Path) -> list[EventMarker]:
                     record_type=5,
                     notes=food,
                     carbs_grams=carbs_grams,
+                    custom_timestamp=record.get("timestamp"),
                 )
             )
     return meals
@@ -334,6 +336,7 @@ def render_dashboard_html(
             "carbs_grams": e.carbs_grams,
             "carbs_servings": e.carbs_servings,
             "non_numeric_food": e.non_numeric_food,
+            "custom_timestamp": e.custom_timestamp,
         }
         for e in (events or [])
     ]
@@ -695,7 +698,8 @@ def render_dashboard_html(
   <div id="meal-modal" style="display:none; position:fixed; inset:0; background:rgba(2,6,23,0.72); z-index:1000; align-items:center; justify-content:center; padding:1rem;">
     <div style="background:var(--card); border:1px solid var(--border); border-radius:12px; padding:1.25rem; width:100%; max-width:420px; box-shadow:0 20px 50px rgba(0,0,0,0.45);">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.9rem;">
-        <h2 style="margin:0; font-size:1.05rem;">Add Custom Meal</h2>
+        <h2 id="meal-title-add" style="margin:0; font-size:1.05rem;">Add Custom Meal</h2>
+        <h2 id="meal-title-edit" style="display:none; margin:0; font-size:1.05rem;">Edit Meal</h2>
         <button type="button" id="close-meal-modal" style="background:none; border:none; color:var(--muted); font-size:1.2rem; cursor:pointer;">&times;</button>
       </div>
       <form id="meal-form" style="display:flex; flex-direction:column; gap:0.75rem;">
@@ -708,7 +712,7 @@ def render_dashboard_html(
           <input type="number" id="meal-carbs" required min="0" step="0.1" placeholder="e.g. 45" style="padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
         </label>
         <div style="display:flex; flex-direction:column; gap:0.35rem; font-size:0.85rem; color:var(--muted);">
-          <label style="display:flex; align-items:center; gap:0.45rem; color:var(--text); cursor:pointer;">
+          <label id="meal-now-row" style="display:flex; align-items:center; gap:0.45rem; color:var(--text); cursor:pointer;">
             <input type="checkbox" id="meal-now" checked />
             Right now
           </label>
@@ -716,6 +720,7 @@ def render_dashboard_html(
         </div>
         <div id="meal-status" style="font-size:0.82rem; min-height:1.1rem; color:var(--muted);"></div>
         <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.25rem;">
+          <button type="button" id="delete-meal-btn" style="display:none; margin-right:auto; padding:0.45rem 0.9rem; border-radius:8px; border:1px solid var(--red); background:transparent; color:var(--red); cursor:pointer;">Delete</button>
           <button type="button" id="cancel-meal-modal" style="padding:0.45rem 0.9rem; border-radius:8px; border:1px solid var(--border); background:transparent; color:var(--muted); cursor:pointer;">Cancel</button>
           <button type="submit" id="save-meal-btn" style="padding:0.45rem 0.95rem; border-radius:8px; border:none; background:var(--accent); color:#0f172a; font-weight:600; cursor:pointer;">Save Meal</button>
         </div>
@@ -847,6 +852,11 @@ def render_dashboard_html(
         <div class="chart-title">Average Glucose by Hour (mmol/L)</div>
         <canvas id="hourlyAvgChart"></canvas>
         <div id="hourly-patterns" style="margin-top:12px;font-size:0.85rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:16px;"></div>
+      </div>
+
+      <div class="chart-card" id="meal-list-card" style="display:none">
+        <div class="chart-title">Logged Meals</div>
+        <div id="meal-list" style="max-height:18rem; overflow-y:auto; font-size:0.85rem;"></div>
       </div>
     </div>
     </div><!-- /#view-overview -->
@@ -999,6 +1009,7 @@ def render_dashboard_html(
       const sel = document.getElementById('lang-select');
       if (sel) sel.value = LANG;
       translateStatic();
+      window.renderMealList?.();
       if (typeof applyRange === 'function' && window._appReady) {{
         applyRange(document.querySelector('.controls button.active')?.dataset.range || '24h');
         updateStatusBar();
@@ -2116,7 +2127,59 @@ def render_dashboard_html(
         return d.toISOString().slice(0, 16);
       }}
 
+      const foodInput = document.getElementById("meal-food");
+      const carbsInput = document.getElementById("meal-carbs");
+      const deleteBtn = document.getElementById("delete-meal-btn");
+      // null while adding; {{ timestamp, food, time }} of the meal being edited otherwise.
+      let editing = null;
+
+      function setEditing(meal) {{
+        editing = meal;
+        document.getElementById("meal-title-add").style.display = meal ? "none" : "";
+        document.getElementById("meal-title-edit").style.display = meal ? "" : "none";
+        document.getElementById("meal-now-row").style.display = meal ? "none" : "flex";
+        deleteBtn.style.display = meal ? "" : "none";
+      }}
+
+      function openEdit(ev) {{
+        openModal();
+        const d = new Date(ev.t);
+        d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+        const time = d.toISOString().slice(0, 16);
+        setEditing({{ timestamp: ev.custom_timestamp, food: ev.notes, time }});
+        foodInput.value = ev.notes;
+        carbsInput.value = ev.carbs_grams ?? "";
+        nowCb.checked = false;
+        timeInput.disabled = false;
+        timeInput.value = time;
+      }}
+
+      window.renderMealList = function () {{
+        const meals = (DATA.events || []).filter(ev => ev.type === 5 && ev.custom_timestamp).reverse();
+        document.getElementById("meal-list-card").style.display = meals.length ? "" : "none";
+        document.getElementById("meal-list").replaceChildren(...meals.map(ev => {{
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex; align-items:center; gap:0.75rem; padding:0.35rem 0; border-bottom:1px solid var(--border);";
+          const when = document.createElement("span");
+          when.style.cssText = "color:var(--muted); white-space:nowrap;";
+          when.textContent = new Date(ev.t).toLocaleString(LOCALE, {{ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }});
+          const what = document.createElement("span");
+          what.style.cssText = "flex:1; min-width:0; overflow-wrap:anywhere;";
+          what.textContent = [ev.notes, ev.carbs_grams != null ? t("{{g}}g carbs", {{ g: ev.carbs_grams }}) : ""].filter(Boolean).join(" — ");
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = t("Edit");
+          btn.addEventListener("click", () => openEdit(ev));
+          row.append(when, what, btn);
+          return row;
+        }}));
+      }};
+      window.renderMealList();
+
       function openModal() {{
+        if (editing) form.reset();
+        setEditing(null);
+        timeInput.disabled = nowCb.checked;
         statusEl.textContent = "";
         statusEl.style.color = "var(--muted)";
         timeInput.value = localIsoMinute();
@@ -2139,6 +2202,7 @@ def render_dashboard_html(
             carbs: document.getElementById("meal-carbs").value,
             now: nowCb.checked,
             time: timeInput.value,
+            editing,
           }}));
         }} catch (e) {{}}
       }});
@@ -2150,6 +2214,7 @@ def render_dashboard_html(
           nowCb.checked = draft.now !== false;
           timeInput.disabled = nowCb.checked;
           timeInput.value = draft.time || localIsoMinute();
+          if (draft.editing) setEditing(draft.editing);
           modal.style.display = "flex";
         }}
       }} catch (e) {{}}
@@ -2172,16 +2237,19 @@ def render_dashboard_html(
         e.preventDefault();
         const food = document.getElementById("meal-food").value.trim();
         const carbs = parseFloat(document.getElementById("meal-carbs").value);
-        const timeVal = nowCb.checked ? "now" : timeInput.value;
+        // When editing, an untouched time is left out so the original is kept exactly.
+        const timeVal = editing
+          ? (timeInput.value === editing.time ? null : timeInput.value)
+          : (nowCb.checked ? "now" : timeInput.value);
 
         statusEl.style.color = "var(--muted)";
         statusEl.textContent = t("Saving meal...");
 
         try {{
           const resp = await fetch("/api/meals", {{
-            method: "POST",
+            method: editing ? "PUT" : "POST",
             headers: {{ "Content-Type": "application/json" }},
-            body: JSON.stringify({{ food, carbs_grams: carbs, time: timeVal }}),
+            body: JSON.stringify({{ food, carbs_grams: carbs, time: timeVal, original: editing }}),
           }});
           const data = await resp.json();
           if (!resp.ok) {{
@@ -2194,12 +2262,31 @@ def render_dashboard_html(
           statusEl.textContent = t('Saved! Closest glucose: {{x}}', {{ x: gluc }});
           saved = true;
           form.reset();
+          setEditing(null);
           setTimeout(() => window.location.reload(), 700);
         }} catch (err) {{
           statusEl.style.color = "#ef4444";
           statusEl.textContent = window.location.protocol === "file:"
             ? t("Run 'python3 dashboard.py --serve' to save meals from the UI.")
             : (err.message || t("Error saving meal"));
+        }}
+      }});
+
+      deleteBtn.addEventListener("click", async () => {{
+        if (!editing || !confirm(t("Delete this meal?"))) return;
+        try {{
+          const resp = await fetch("/api/meals", {{
+            method: "DELETE",
+            headers: {{ "Content-Type": "application/json" }},
+            body: JSON.stringify({{ original: editing }}),
+          }});
+          const data = await resp.json();
+          if (!resp.ok) throw new Error(data.error || t("Failed to delete meal"));
+          saved = true;
+          window.location.reload();
+        }} catch (err) {{
+          statusEl.style.color = "#ef4444";
+          statusEl.textContent = err.message || t("Failed to delete meal");
         }}
       }});
     }})();
@@ -2315,6 +2402,15 @@ def serve_dashboard(
 
     class _DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
         def do_POST(self) -> None:
+            self._handle_meal("add")
+
+        def do_PUT(self) -> None:
+            self._handle_meal("update")
+
+        def do_DELETE(self) -> None:
+            self._handle_meal("delete")
+
+        def _handle_meal(self, action: str) -> None:
             if self.path != "/api/meals":
                 self.send_error(404, "Not Found")
                 return
@@ -2336,42 +2432,75 @@ def serve_dashboard(
                 self._send_json(400, {"error": "Expected JSON object"})
                 return
 
+            from meals import (
+                add_custom_meal,
+                delete_custom_meal,
+                parse_meal_time,
+                update_custom_meal,
+            )
+
+            original = payload.get("original")
+            if action != "add" and not (
+                isinstance(original, dict)
+                and isinstance(original.get("timestamp"), str)
+                and isinstance(original.get("food"), str)
+            ):
+                self._send_json(400, {"error": "original meal timestamp and food are required"})
+                return
+
             food = str(payload.get("food") or "").strip()
-            if not food:
-                self._send_json(400, {"error": "Food description is required"})
-                return
+            carbs_grams = 0.0
+            if action != "delete":
+                if not food:
+                    self._send_json(400, {"error": "Food description is required"})
+                    return
+
+                try:
+                    carbs_grams = float(payload.get("carbs_grams"))
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "Valid carbs_grams number is required"})
+                    return
+
+                if carbs_grams < 0:
+                    self._send_json(400, {"error": "carbs_grams cannot be negative"})
+                    return
 
             try:
-                carbs_grams = float(payload.get("carbs_grams"))
-            except (TypeError, ValueError):
-                self._send_json(400, {"error": "Valid carbs_grams number is required"})
-                return
-
-            if carbs_grams < 0:
-                self._send_json(400, {"error": "carbs_grams cannot be negative"})
-                return
-
-            from meals import add_custom_meal, parse_meal_time
-
-            try:
-                meal_time = parse_meal_time(payload.get("time"))
-                meal = add_custom_meal(
-                    food=food,
-                    carbs_grams=carbs_grams,
-                    meal_time=meal_time,
-                    meals_path=DEFAULT_MEALS_PATH,
-                    glucose_path=input_path,
-                )
+                result: dict[str, Any] = {}
+                if action == "delete":
+                    delete_custom_meal(original["timestamp"], original["food"], DEFAULT_MEALS_PATH)
+                elif action == "update":
+                    new_time = payload.get("time")
+                    result = update_custom_meal(
+                        original["timestamp"],
+                        original["food"],
+                        food=food,
+                        carbs_grams=carbs_grams,
+                        meal_time=parse_meal_time(new_time) if new_time else None,
+                        meals_path=DEFAULT_MEALS_PATH,
+                        glucose_path=input_path,
+                    ).to_dict()
+                else:
+                    result = add_custom_meal(
+                        food=food,
+                        carbs_grams=carbs_grams,
+                        meal_time=parse_meal_time(payload.get("time")),
+                        meals_path=DEFAULT_MEALS_PATH,
+                        glucose_path=input_path,
+                    ).to_dict()
                 generate_dashboard(input_path, output_path, demo=demo)
+            except LookupError as exc:
+                self._send_json(404, {"error": str(exc)})
+                return
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
                 return
             except Exception as exc:
-                logger.exception("Failed to save custom meal")
+                logger.exception("Failed to %s custom meal", action)
                 self._send_json(500, {"error": str(exc)})
                 return
 
-            self._send_json(201, meal.to_dict())
+            self._send_json(201 if action == "add" else 200, result)
 
         def _send_json(self, status: int, data: dict[str, Any]) -> None:
             body = json.dumps(data).encode("utf-8")

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import threading
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +16,9 @@ from typing import Any
 from dashboard import GlucoseReading, parse_glucose_jsonl, resolve_glucose_file
 
 DEFAULT_MEALS_PATH = Path.home() / "Documents" / ".librelink" / "meals.jsonl"
+
+# Serializes writers within one process (the dashboard server is threaded).
+_WRITE_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -94,6 +99,22 @@ def add_custom_meal(
     glucose_path: Path | None = None,
 ) -> CustomMeal:
     """Find closest glucose reading, append meal to meals_path, and return the CustomMeal."""
+    meal = _build_meal(food, carbs_grams, meal_time, glucose_path)
+
+    meals_path.parent.mkdir(parents=True, exist_ok=True)
+    with _WRITE_LOCK, meals_path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(meal.to_dict(), ensure_ascii=False) + "\n")
+
+    return meal
+
+
+def _build_meal(
+    food: str,
+    carbs_grams: float,
+    meal_time: datetime,
+    glucose_path: Path | None,
+) -> CustomMeal:
+    """Validate input and attach the closest glucose reading."""
     food_clean = food.strip()
     if not food_clean:
         raise ValueError("Food description cannot be empty.")
@@ -106,7 +127,7 @@ def add_custom_meal(
         readings, _ = parse_glucose_jsonl(resolved_glucose)
 
     closest, delta_min = find_closest_glucose(meal_time, readings)
-    meal = CustomMeal(
+    return CustomMeal(
         timestamp=meal_time,
         food=food_clean,
         carbs_grams=round(float(carbs_grams), 1),
@@ -115,11 +136,68 @@ def add_custom_meal(
         closest_glucose_delta_minutes=delta_min,
     )
 
-    meals_path.parent.mkdir(parents=True, exist_ok=True)
-    with meals_path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(meal.to_dict(), ensure_ascii=False) + "\n")
 
+def _rewrite_meal(
+    meals_path: Path,
+    timestamp: str,
+    food: str,
+    replacement: CustomMeal | None,
+) -> None:
+    """Replace (or drop) every line matching timestamp and food; keep other lines as they are.
+
+    Raises LookupError if nothing matches.
+    """
+    with _WRITE_LOCK:
+        lines = meals_path.read_text(encoding="utf-8").split("\n") if meals_path.exists() else []
+        kept: list[str] = []
+        found = False
+        for line in lines:
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                rec = None
+            if (
+                isinstance(rec, dict)
+                and rec.get("timestamp") == timestamp
+                and str(rec.get("food") or "").strip() == food
+            ):
+                if not found and replacement is not None:
+                    kept.append(json.dumps(replacement.to_dict(), ensure_ascii=False))
+                found = True
+                continue
+            kept.append(line)
+        if not found:
+            raise LookupError("Meal not found (already changed or removed?)")
+
+        tmp_path = meals_path.with_name(meals_path.name + ".tmp")
+        tmp_path.write_text("\n".join(kept), encoding="utf-8")
+        os.replace(tmp_path, meals_path)
+
+
+def update_custom_meal(
+    original_timestamp: str,
+    original_food: str,
+    food: str,
+    carbs_grams: float,
+    meal_time: datetime | None = None,
+    meals_path: Path = DEFAULT_MEALS_PATH,
+    glucose_path: Path | None = None,
+) -> CustomMeal:
+    """Change a logged meal; meal_time=None keeps the original time."""
+    if meal_time is None:
+        meal_time = parse_meal_time(original_timestamp)
+    meal = _build_meal(food, carbs_grams, meal_time, glucose_path)
+    _rewrite_meal(meals_path, original_timestamp, original_food, meal)
     return meal
+
+
+def delete_custom_meal(
+    original_timestamp: str,
+    original_food: str,
+    meals_path: Path = DEFAULT_MEALS_PATH,
+) -> None:
+    """Remove a logged meal."""
+    _rewrite_meal(meals_path, original_timestamp, original_food, None)
 
 
 def load_custom_meals(meals_path: Path = DEFAULT_MEALS_PATH) -> list[dict[str, Any]]:

@@ -1,5 +1,7 @@
 # DECISIONS.md — Architecture Decision Log
 
+- [2026-12-29] **Editing meals** — only `meals.jsonl` entries are editable (`glucose.jsonl` stays read-only). A meal is identified by its raw timestamp + food; `PUT`/`DELETE /api/meals` rewrite the file atomically and keep other lines unchanged.
+
 - [2026-12-11] **Python 3.11+ as primary language** — Matches `librelinkup-importer` and provides strong data/CLI tooling.
 - [2026-12-11] **Phased roadmap: Dashboard -> CLI Summaries -> Exports -> (Later) DB/Home Assistant** — Delivers immediate visual and analytical value from `glucose.jsonl` before adding external integrations.
 - [2026-12-11] **GPL-3.0-or-later license** — Chosen for public repository sharing.

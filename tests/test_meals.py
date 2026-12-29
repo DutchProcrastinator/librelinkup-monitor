@@ -5,7 +5,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dashboard import parse_custom_meals_jsonl
-from meals import add_custom_meal, load_custom_meals, parse_meal_time
+from meals import (
+    add_custom_meal,
+    delete_custom_meal,
+    load_custom_meals,
+    parse_meal_time,
+    update_custom_meal,
+)
 
 
 class TestCustomMeals(unittest.TestCase):
@@ -61,6 +67,31 @@ class TestCustomMeals(unittest.TestCase):
             self.assertEqual(events[0].record_type, 5)
             self.assertEqual(events[0].notes, "Oatmeal with banana")
             self.assertEqual(events[0].carbs_grams, 45.0)
+
+    def test_update_and_delete_meal_leave_other_lines_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            meals_path = Path(tmp) / "meals.jsonl"
+            glucose_path = Path(tmp) / "glucose.jsonl"
+            glucose_path.write_text("", encoding="utf-8")
+            meals_path.write_text("not json\n", encoding="utf-8")
+            when = datetime(2026, 12, 12, 12, 15, tzinfo=timezone.utc)
+            for food in ("Pizzza", "Apple"):
+                add_custom_meal(food, 80, when, meals_path, glucose_path)
+
+            stamp = when.isoformat()
+            update_custom_meal(
+                stamp, "Pizzza", "Pizza", 60, meals_path=meals_path, glucose_path=glucose_path
+            )
+            records = load_custom_meals(meals_path)
+            self.assertEqual([r["food"] for r in records], ["Pizza", "Apple"])
+            self.assertEqual(records[0]["carbs_grams"], 60.0)
+            self.assertEqual(records[0]["timestamp"], stamp)
+
+            delete_custom_meal(stamp, "Pizza", meals_path)
+            self.assertEqual([r["food"] for r in load_custom_meals(meals_path)], ["Apple"])
+            self.assertTrue(meals_path.read_text(encoding="utf-8").startswith("not json\n"))
+            with self.assertRaises(LookupError):
+                delete_custom_meal(stamp, "Pizza", meals_path)
 
 
 if __name__ == "__main__":
