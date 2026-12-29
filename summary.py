@@ -10,6 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from meals import positive_int
 from dashboard import (
     GlucoseReading,
     compute_stats,
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Summarize glucose stats per day or week.")
     parser.add_argument("--input", type=Path, default=None, help="Optional path to glucose.jsonl/json1")
     parser.add_argument("--period", choices=("day", "week"), default="day", help="Group by day or ISO week")
-    parser.add_argument("--last", type=int, default=None, help="Number of most recent periods (default: 7 days / 4 weeks)")
+    parser.add_argument("--last", type=positive_int, default=None, help="Number of most recent periods (default: 7 days / 4 weeks)")
     parser.add_argument("--all", action="store_true", help="Include every period")
     parser.add_argument("--json", action="store_true", help="Output JSON instead of a table")
     parser.add_argument("--demo", action="store_true", help="Use demo data")

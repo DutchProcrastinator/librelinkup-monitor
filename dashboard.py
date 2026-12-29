@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import argparse
 import functools
+import html
 import http.server
 import json
 import logging
 import math
+import os
 import shutil
 import signal
 import statistics
 import threading
+import urllib.parse
 import webbrowser
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -45,6 +48,10 @@ DEFAULT_INTERVAL_SECONDS = 60
 CANDIDATE_FILENAMES = ("glucose.jsonl", "glucose.json1")
 
 logger = logging.getLogger("librelinkup_monitor")
+
+MAX_BODY_BYTES = 64 * 1024
+# The refresh loop and request threads both regenerate the dashboard.
+_GENERATE_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -113,24 +120,32 @@ def _parse_timestamp(record: dict[str, Any]) -> datetime | None:
                 dt = datetime.fromisoformat(cleaned)
             else:
                 dt = datetime.strptime(cleaned, fmt)
-            if dt.tzinfo:
-                return dt
-            local_tz = datetime.now().astimezone().tzinfo
-            return dt.replace(tzinfo=local_tz)
+            # A naive value is local time; astimezone() applies the DST offset of that date.
+            return dt if dt.tzinfo else dt.astimezone()
         except ValueError:
             continue
     return None
 
 
+def _to_float(value: Any) -> float | None:
+    """Return value as a finite float, or None if it is missing or unusable."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _parse_mmol(record: dict[str, Any]) -> float | None:
     """Extract glucose value and normalize to mmol/L."""
     if "ValueInMgPerDl" in record and record["ValueInMgPerDl"] is not None:
-        return round(float(record["ValueInMgPerDl"]) / MG_DL_PER_MMOL, 2)
+        mg_dl = _to_float(record["ValueInMgPerDl"])
+        return None if mg_dl is None else round(mg_dl / MG_DL_PER_MMOL, 2)
 
     raw_val = record.get("Value") or record.get("value") or record.get("glucose")
-    if raw_val is None:
+    val = _to_float(raw_val)
+    if val is None:
         return None
-    val = float(raw_val)
     units = record.get("GlucoseUnits")
     # LibreLinkUp uses GlucoseUnits=0 for mmol/L, 1 for mg/dL; >35 is also mg/dL.
     if units == 1 or val > 35.0:
@@ -138,20 +153,13 @@ def _parse_mmol(record: dict[str, Any]) -> float | None:
     return round(val, 2)
 
 
-def _dedup_key(record: dict[str, Any], rec_type: int | None) -> tuple[Any, ...]:
-    """Build deduplication key: (ts[:16], type) for glucose, (ts[:16], type, notes) for meals/notes."""
-    raw_ts = str(
-        record.get("timestamp")
-        or record.get("Timestamp")
-        or record.get("factory_timestamp")
-        or record.get("FactoryTimestamp")
-        or ""
-    ).strip()
-    ts_min = raw_ts[:16]
+def _dedup_key(ts: datetime, record: dict[str, Any], rec_type: int | None) -> tuple[Any, ...]:
+    """Build deduplication key: (minute, type) for glucose, plus notes for meals/notes."""
+    minute = ts.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
     if rec_type in (5, 6):
         notes = str(record.get("notes") or "").strip()
-        return (ts_min, rec_type, notes)
-    return (ts_min, rec_type)
+        return (minute, rec_type, notes)
+    return (minute, rec_type)
 
 
 def parse_glucose_jsonl(path: Path) -> tuple[list[GlucoseReading], list[EventMarker]]:
@@ -177,7 +185,7 @@ def parse_glucose_jsonl(path: Path) -> tuple[list[GlucoseReading], list[EventMar
                 continue
 
             rec_type = record.get("type")
-            key = _dedup_key(record, rec_type)
+            key = _dedup_key(ts, record, rec_type)
             if key in seen:
                 continue
 
@@ -197,8 +205,8 @@ def parse_glucose_jsonl(path: Path) -> tuple[list[GlucoseReading], list[EventMar
                         timestamp=ts,
                         record_type=5,
                         notes=str(record.get("notes") or "").strip(),
-                        carbs_grams=float(carbs_g) if carbs_g is not None else None,
-                        carbs_servings=float(carbs_s) if carbs_s is not None else None,
+                        carbs_grams=_to_float(carbs_g),
+                        carbs_servings=_to_float(carbs_s),
                         non_numeric_food=bool(record.get("non_numeric_food", False)),
                     )
                 )
@@ -234,8 +242,7 @@ def parse_custom_meals_jsonl(path: Path) -> list[EventMarker]:
             if ts is None:
                 continue
             food = str(record.get("food") or "").strip()
-            carbs_raw = record.get("carbs_grams")
-            carbs_grams = float(carbs_raw) if carbs_raw is not None else None
+            carbs_grams = _to_float(record.get("carbs_grams"))
             meals.append(
                 EventMarker(
                     timestamp=ts,
@@ -246,7 +253,22 @@ def parse_custom_meals_jsonl(path: Path) -> list[EventMarker]:
                 )
             )
     return meals
-    return readings, events
+
+
+def merge_meals(events: list[EventMarker], meals: list[EventMarker]) -> list[EventMarker]:
+    """Add custom meals that are not already among the events; return them sorted."""
+
+    def key(e: EventMarker) -> tuple[datetime, int, str]:
+        return e.timestamp.replace(second=0, microsecond=0), e.record_type, e.notes
+
+    merged = list(events)
+    seen = {key(e) for e in events}
+    for meal in meals:
+        if key(meal) not in seen:
+            seen.add(key(meal))
+            merged.append(meal)
+    merged.sort(key=lambda e: e.timestamp)
+    return merged
 
 
 def generate_demo_readings(hours: int = 48) -> list[GlucoseReading]:
@@ -323,8 +345,6 @@ def render_dashboard_html(
         {
             "t": r.timestamp.isoformat(),
             "y": r.mmol,
-            "hour": round(r.timestamp.hour + r.timestamp.minute / 60.0, 2),
-            "day": r.timestamp.strftime("%Y-%m-%d"),
         }
         for r in readings
     ]
@@ -345,7 +365,7 @@ def render_dashboard_html(
     latest_reading = max(readings, key=lambda r: r.timestamp) if readings else None
     if latest_reading is not None:
         latest_val_str = f"{latest_reading.mmol:.1f} mmol/L"
-        latest_time_str = latest_reading.timestamp.strftime("%H:%M")
+        latest_time_str = latest_reading.timestamp.astimezone().strftime("%H:%M")
         if latest_reading.mmol < 3.9:
             latest_color = "var(--red)"
         elif latest_reading.mmol > 13.9:
@@ -392,7 +412,7 @@ def render_dashboard_html(
             "source": source_label,
             "latestData": latest_ts.isoformat() if latest_ts else None,
         }
-    )
+    ).replace("<", "\\u003c")
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -740,7 +760,7 @@ def render_dashboard_html(
           <button type="button" class="unit-btn active" data-unit="mmol" style="border:none; background:var(--accent); color:#0f172a; font-weight:600; padding:0.25rem 0.65rem; font-size:0.8rem; cursor:pointer;">mmol/L</button>
           <button type="button" class="unit-btn" data-unit="mgdl" style="border:none; background:transparent; color:var(--muted); font-weight:600; padding:0.25rem 0.65rem; font-size:0.8rem; cursor:pointer;">mg/dL</button>
         </div>
-        <div class="source-badge"><span>Source:</span> {source_label}</div>
+        <div class="source-badge"><span>Source:</span> {html.escape(source_label)}</div>
       </div>
     </header>
 
@@ -1015,6 +1035,12 @@ def render_dashboard_html(
         updateStatusBar();
       }}
     }}
+    // Day and hour-of-day in the viewer's local time, like the hourly chart.
+    DATA.points.forEach(p => {{
+      const d = new Date(p.t);
+      p.hour = d.getHours() + d.getMinutes() / 60;
+      p.day = `${{d.getFullYear()}}-${{String(d.getMonth() + 1).padStart(2, '0')}}-${{String(d.getDate()).padStart(2, '0')}}`;
+    }});
     const PT_MS = DATA.points.map(p => new Date(p.t).getTime());
     const MEAL_MS = (DATA.events || []).filter(e => e.type === 5).map(e => new Date(e.t).getTime()).sort((a, b) => a - b);
     // Recovery: first time after the post-meal peak that glucose is back within
@@ -1071,7 +1097,7 @@ def render_dashboard_html(
     let currentUnit = (typeof localStorage !== 'undefined' && localStorage.getItem('cgm_unit')) || 'mmol';
 
     function toDisplayVal(mmol) {{
-      return currentUnit === 'mgdl' ? mmol * MGDL_FACTOR : mmol;
+      return currentUnit === 'mgdl' ? Math.round(mmol * MGDL_FACTOR) : mmol;
     }}
     function fmtVal(mmol, decimals = 1) {{
       return currentUnit === 'mgdl' ? Math.round(mmol * MGDL_FACTOR).toString() : mmol.toFixed(decimals);
@@ -1184,6 +1210,30 @@ def render_dashboard_html(
       return out;
     }}
 
+    // Latest reading with trend arrow, independent of the selected period.
+    function updateLatest() {{
+      const pLast = DATA.points[DATA.points.length - 1];
+      const latestEl = document.getElementById('kpi-latest');
+      const timeEl = document.getElementById('kpi-latest-time');
+      if (!pLast) {{
+        timeEl.textContent = t('No readings');
+        return;
+      }}
+      const time = new Date(pLast.t).toLocaleTimeString(LOCALE, {{ hour: '2-digit', minute: '2-digit' }});
+      latestEl.textContent = `${{fmtVal(pLast.y, 1)}} ${{unitLabel()}}`;
+      timeEl.textContent = t('at {{time}}', {{ time }});
+      const pPrev = DATA.points[DATA.points.length - 2];
+      const dtMin = pPrev ? (new Date(pLast.t) - new Date(pPrev.t)) / 60000 : 0;
+      if (dtMin > 0 && dtMin <= 30) {{
+        const rate = (pLast.y - pPrev.y) / dtMin;
+        const arrow = rate >= 0.11 ? '↑↑' : rate >= 0.06 ? '↑' : rate > 0.02 ? '↗' : rate >= -0.02 ? '→' : rate > -0.06 ? '↘' : rate > -0.11 ? '↓' : '↓↓';
+        latestEl.textContent += ` ${{arrow}}`;
+        const sign = rate >= 0 ? '+' : '';
+        const rateStr = currentUnit === 'mgdl' ? (rate * MGDL_FACTOR).toFixed(1) : rate.toFixed(2);
+        timeEl.textContent = t('at {{time}} · {{rate}} {{unit}}/min', {{ time, rate: sign + rateStr, unit: unitLabel() }});
+      }}
+    }}
+
     function clearKPIs() {{
       ['kpi-tir', 'kpi-avg', 'kpi-gmi', 'kpi-cv', 'kpi-daynight', 'kpi-episodes'].forEach(id => {{
         const el = document.getElementById(id);
@@ -1246,27 +1296,11 @@ def render_dashboard_html(
       barVHigh.title = t('Very High (>13.9): {{p}}% ({{d}} · target <5%)', {{ p: vhigh.toFixed(1), d: fmtDayDur(vhigh) }});
       document.getElementById('kpi-tir-sub').textContent = t('VL {{a}}% · L {{b}}% · H {{c}}% · VH {{d}}%', {{ a: vlow.toFixed(1), b: low.toFixed(1), c: high.toFixed(1), d: vhigh.toFixed(1) }});
 
-      // Latest Glucose trend arrow + rate of change
-      if (DATA.points.length >= 2) {{
-        const pLast = DATA.points[DATA.points.length - 1];
-        const pPrev = DATA.points[DATA.points.length - 2];
-        const dtMin = (new Date(pLast.t) - new Date(pPrev.t)) / 60000;
-        if (dtMin > 0 && dtMin <= 30) {{
-          const rate = (pLast.y - pPrev.y) / dtMin;
-          const arrow = rate >= 0.11 ? '↑↑' : rate >= 0.06 ? '↑' : rate > 0.02 ? '↗' : rate >= -0.02 ? '→' : rate > -0.06 ? '↘' : rate > -0.11 ? '↓' : '↓↓';
-          const latestEl = document.getElementById('kpi-latest');
-          latestEl.textContent = `${{fmtVal(pLast.y, 1)}} ${{unitLabel()}} ${{arrow}}`;
-          const sign = rate >= 0 ? '+' : '';
-          const rateStr = currentUnit === 'mgdl' ? (rate * MGDL_FACTOR).toFixed(1) : rate.toFixed(2);
-          const timeStr = new Date(pLast.t).toLocaleTimeString(LOCALE, {{ hour: '2-digit', minute: '2-digit' }});
-          document.getElementById('kpi-latest-time').textContent = t('at {{time}} · {{rate}} {{unit}}/min', {{ time: timeStr, rate: sign + rateStr, unit: unitLabel() }});
-        }}
-      }}
       const avgEl = document.getElementById('kpi-avg');
       avgEl.textContent = `${{fmtVal(avg, 2)}} ${{unitLabel()}}`;
       avgEl.style.color = avg < 3.9 ? 'var(--red)' : avg <= 8.6 ? 'var(--green)' : avg <= 10.2 ? '#eab308' : '#f97316';
-      const expectedReadings = spanMs > 0 ? Math.max(1, Math.round(spanMs / (5 * 60000)) + 1) : n;
-      const activePct = Math.min(100, Math.round((n / expectedReadings) * 100));
+      const slots = pts.map(p => Math.floor(new Date(p.t).getTime() / 900000));
+      const activePct = Math.min(100, Math.round(new Set(slots).size / (slots[slots.length - 1] - slots[0] + 1) * 100));
       const activeColor = activePct >= 70 ? 'var(--green)' : '#eab308';
       document.getElementById('kpi-count').innerHTML = `${{t('{{n}} readings · ', {{ n }})}}<span style="color:${{activeColor}}" title="${{t('Active Sensor Time (target ≥70%)')}}">${{t('{{pct}}% active', {{ pct: activePct }})}}</span>`;
       const gmiEl = document.getElementById('kpi-gmi');
@@ -1343,6 +1377,7 @@ def render_dashboard_html(
     function renderCharts(range) {{
       updateUnitLabels();
       updatePager(range);
+      updateLatest();
       const pts = filterPoints(range);
       updateKPIs(pts);
 
@@ -1376,7 +1411,7 @@ def render_dashboard_html(
           mealWindows.push({{ startX: toX(evMs), endX: toX(evMs + 2 * 3600000) }});
         }} else if (ev.type === 6) {{
           if (evMs >= xMin && evMs <= xMax) {{
-            notePoints.push({{ x: toX(evMs), y: 1.9 }});
+            notePoints.push({{ x: toX(evMs), y: toDisplayVal(1.9) }});
             noteMeta.push(ev);
           }}
         }}
@@ -1448,13 +1483,14 @@ def render_dashboard_html(
               label: `Glucose (${{unitLabel()}})`,
               data: values,
               borderColor: '#38bdf8',
-              pointBackgroundColor: (ctx) => (ctx.parsed?.y > TARGET_HIGH ? '#eab308' : '#38bdf8'),
-              pointBorderColor: (ctx) => (ctx.parsed?.y > TARGET_HIGH ? '#eab308' : '#38bdf8'),
+              pointBackgroundColor: (ctx) => (ctx.parsed?.y > toDisplayVal(TARGET_HIGH) ? '#eab308' : '#38bdf8'),
+              pointBorderColor: (ctx) => (ctx.parsed?.y > toDisplayVal(TARGET_HIGH) ? '#eab308' : '#38bdf8'),
               segment: {{
                 borderColor: (ctx) => {{
                   const y0 = ctx.p0?.parsed?.y;
                   const y1 = ctx.p1?.parsed?.y;
-                  return (y0 > TARGET_HIGH || y1 > TARGET_HIGH) ? '#eab308' : '#38bdf8';
+                  const limit = toDisplayVal(TARGET_HIGH);
+                  return (y0 > limit || y1 > limit) ? '#eab308' : '#38bdf8';
                 }},
               }},
               backgroundColor: 'rgba(56, 189, 248, 0.15)',
@@ -1545,7 +1581,7 @@ def render_dashboard_html(
               }},
               grid: {{ color: '#1e293b' }}
             }},
-            y: {{ min: 1.5, suggestedMax: 14, ticks: {{ color: '#94a3b8' }}, grid: {{ color: '#334155' }} }}
+            y: {{ min: toDisplayVal(1.5), suggestedMax: toDisplayVal(14), ticks: {{ color: '#94a3b8' }}, grid: {{ color: '#334155' }} }}
           }}
         }},
         plugins: [targetBandPlugin, postMealHighlightPlugin]
@@ -1560,7 +1596,7 @@ def render_dashboard_html(
       const palette = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24', '#f472b6', '#60a5fa'];
       const dayDatasets = Object.entries(byDay).map(([day, dayPts], idx) => ({{
         label: day,
-        data: withGaps(dayPts, p => ({{ x: p.hour, y: p.y }})),
+        data: withGaps(dayPts, p => ({{ x: p.hour, y: toDisplayVal(p.y) }})),
         borderColor: agpEnabled ? 'rgba(148, 163, 184, 0.22)' : palette[idx % palette.length],
         borderWidth: agpEnabled ? 1 : 1.8,
         pointRadius: 0,
@@ -1585,9 +1621,9 @@ def render_dashboard_html(
           if (!arr.length) return;
           arr.sort((a, b) => a - b);
           const x = i * 0.5 + 0.25;
-          p25.push({{ x, y: quantile(arr, 0.25) }});
-          p50.push({{ x, y: quantile(arr, 0.50) }});
-          p75.push({{ x, y: quantile(arr, 0.75) }});
+          p25.push({{ x, y: toDisplayVal(quantile(arr, 0.25)) }});
+          p50.push({{ x, y: toDisplayVal(quantile(arr, 0.50)) }});
+          p75.push({{ x, y: toDisplayVal(quantile(arr, 0.75)) }});
         }});
         overlayDatasets.push(
           {{ label: t('75th Percentile'), data: p75, borderColor: 'transparent', pointRadius: 0, tension: 0.3, fill: false }},
@@ -1607,7 +1643,7 @@ def render_dashboard_html(
           plugins: {{ legend: {{ labels: {{ color: '#94a3b8' }} }} }},
           scales: {{
             x: {{ type: 'linear', min: 0, max: 24, title: {{ display: true, text: t('Hour of Day'), color: '#94a3b8' }}, ticks: {{ color: '#94a3b8' }}, grid: {{ color: '#334155' }} }},
-            y: {{ min: 2, suggestedMax: 14, ticks: {{ color: '#94a3b8' }}, grid: {{ color: '#334155' }} }}
+            y: {{ min: toDisplayVal(2), suggestedMax: toDisplayVal(14), ticks: {{ color: '#94a3b8' }}, grid: {{ color: '#334155' }} }}
           }}
         }},
         plugins: [targetBandPlugin]
@@ -1634,7 +1670,7 @@ def render_dashboard_html(
           labels: hourLabels,
           datasets: [{{
             label: t(currentUnit === 'mgdl' ? 'Avg Glucose (mg/dL)' : 'Avg Glucose (mmol/L)'),
-            data: hourAvgs,
+            data: hourAvgs.map(v => v === null ? null : toDisplayVal(v)),
             backgroundColor: hourColors,
             borderRadius: 4,
           }}]
@@ -1655,7 +1691,7 @@ def render_dashboard_html(
                   const h = ctx.dataIndex;
                   const count = hourBuckets[h].length;
                   return ctx.parsed.y !== null
-                    ? `${{ctx.parsed.y}} mmol/L (${{count}} readings)`
+                    ? `${{fmtVal(hourAvgs[h], 2)}} ${{unitLabel()}} (${{count}} readings)`
                     : 'No data';
                 }}
               }}
@@ -1664,8 +1700,8 @@ def render_dashboard_html(
           scales: {{
             x: {{ ticks: {{ color: '#94a3b8' }}, grid: {{ color: 'rgba(148,163,184,0.1)' }} }},
             y: {{
-              min: 2,
-              suggestedMax: 16,
+              min: toDisplayVal(2),
+              suggestedMax: toDisplayVal(16),
               ticks: {{ color: '#94a3b8' }},
               grid: {{ color: 'rgba(148,163,184,0.12)' }}
             }}
@@ -2305,6 +2341,18 @@ def generate_dashboard(
     meals_path: Path | None = None,
 ) -> dict[str, Any]:
     """Read glucose data, compute stats, and write the HTML dashboard."""
+    with _GENERATE_LOCK:
+        return _generate_dashboard(input_path, output_path, demo, labworks_path, hba1c_path, meals_path)
+
+
+def _generate_dashboard(
+    input_path: Path | None,
+    output_path: Path,
+    demo: bool,
+    labworks_path: Path | None,
+    hba1c_path: Path | None,
+    meals_path: Path | None,
+) -> dict[str, Any]:
     if demo:
         readings = generate_demo_readings()
         events: list[EventMarker] = []
@@ -2318,18 +2366,7 @@ def generate_dashboard(
             events = []
 
     custom_meals_file = meals_path if meals_path is not None else DEFAULT_MEALS_PATH
-    custom_meals = parse_custom_meals_jsonl(custom_meals_file)
-    if custom_meals:
-        seen_events = {
-            (e.timestamp.isoformat()[:16], e.record_type, e.notes)
-            for e in events
-        }
-        for meal in custom_meals:
-            key = (meal.timestamp.isoformat()[:16], meal.record_type, meal.notes)
-            if key not in seen_events:
-                seen_events.add(key)
-                events.append(meal)
-        events.sort(key=lambda e: e.timestamp)
+    events = merge_meals(events, parse_custom_meals_jsonl(custom_meals_file))
 
     lw_file = resolve_data_file(labworks_path, LABWORKS_CANDIDATES, LABWORKS_CACHE_PATH)
     lab_glucose = parse_lab_glucose(lw_file) if lw_file else []
@@ -2338,7 +2375,7 @@ def generate_dashboard(
     lab_hba1c = parse_lab_hba1c(hba1c_file) if hba1c_file else []
 
     stats = compute_stats(readings)
-    html = render_dashboard_html(
+    page = render_dashboard_html(
         readings,
         stats,
         source_label,
@@ -2346,7 +2383,10 @@ def generate_dashboard(
         lab_glucose=lab_glucose,
         lab_hba1c=lab_hba1c,
     )
-    output_path.write_text(html, encoding="utf-8")
+    # Replace in one step so a request never sees a half-written page.
+    tmp_path = output_path.with_name(output_path.name + ".tmp")
+    tmp_path.write_text(page, encoding="utf-8")
+    os.replace(tmp_path, output_path)
     return {
         "stats": stats,
         "events_count": len(events),
@@ -2361,13 +2401,21 @@ def serve_dashboard(
     host: str,
     port: int,
     interval: int,
+    labworks_path: Path | None = None,
+    hba1c_path: Path | None = None,
 ) -> None:
     """Continuously regenerate the dashboard and serve it over HTTP."""
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
     )
-    result = generate_dashboard(input_path, output_path, demo=demo)
+
+    def _generate() -> dict[str, Any]:
+        return generate_dashboard(
+            input_path, output_path, demo=demo, labworks_path=labworks_path, hba1c_path=hba1c_path
+        )
+
+    result = _generate()
     stats = result["stats"]
     logger.info(
         "Generated %s (%s readings, %s events, source: %s) | TIR: %s%% | Avg: %s mmol/L",
@@ -2384,7 +2432,7 @@ def serve_dashboard(
     def _refresh_loop() -> None:
         while not stop_event.wait(interval):
             try:
-                res = generate_dashboard(input_path, output_path, demo=demo)
+                res = _generate()
                 s = res["stats"]
                 logger.info(
                     "Refreshed %s (%s readings, %s events, source: %s) | TIR: %s%% | Avg: %s mmol/L",
@@ -2401,6 +2449,16 @@ def serve_dashboard(
     serve_dir = str(output_path.resolve().parent)
 
     class _DashboardRequestHandler(http.server.SimpleHTTPRequestHandler):
+        def send_head(self) -> Any:
+            """Serve only the dashboard: its directory also holds code, caches and .git."""
+            path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+            if path == "/":
+                self.path = "/" + urllib.parse.quote(output_path.name)
+            elif path != f"/{output_path.name}":
+                self.send_error(404, "Not Found")
+                return None
+            return super().send_head()
+
         def do_POST(self) -> None:
             self._handle_meal("add")
 
@@ -2415,9 +2473,16 @@ def serve_dashboard(
                 self.send_error(404, "Not Found")
                 return
 
+            # Other sites cannot send this type without a CORS preflight, which is not answered.
+            if self.headers.get_content_type() != "application/json":
+                self._send_json(415, {"error": "Content-Type must be application/json"})
+                return
+
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
+                length = -1
+            if not 0 <= length <= MAX_BODY_BYTES:
                 self.send_error(400, "Invalid Content-Length")
                 return
 
@@ -2461,8 +2526,8 @@ def serve_dashboard(
                     self._send_json(400, {"error": "Valid carbs_grams number is required"})
                     return
 
-                if carbs_grams < 0:
-                    self._send_json(400, {"error": "carbs_grams cannot be negative"})
+                if not math.isfinite(carbs_grams) or carbs_grams < 0:
+                    self._send_json(400, {"error": "carbs_grams must be zero or more"})
                     return
 
             try:
@@ -2488,7 +2553,7 @@ def serve_dashboard(
                         meals_path=DEFAULT_MEALS_PATH,
                         glucose_path=input_path,
                     ).to_dict()
-                generate_dashboard(input_path, output_path, demo=demo)
+                _generate()
             except LookupError as exc:
                 self._send_json(404, {"error": str(exc)})
                 return
@@ -2555,6 +2620,8 @@ def main() -> None:
         help=f"Refresh interval in seconds when using --serve (default: {DEFAULT_INTERVAL_SECONDS})",
     )
     args = parser.parse_args()
+    if args.interval < 1:
+        parser.error("--interval must be at least 1")
 
     if args.serve:
         if args.open:
@@ -2566,6 +2633,8 @@ def main() -> None:
             host=args.host,
             port=args.port,
             interval=args.interval,
+            labworks_path=args.labworks,
+            hba1c_path=args.hba1c,
         )
         return
 

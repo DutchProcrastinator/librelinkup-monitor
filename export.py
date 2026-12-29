@@ -13,9 +13,12 @@ from dashboard import (
     EventMarker,
     GlucoseReading,
     generate_demo_readings,
+    merge_meals,
+    parse_custom_meals_jsonl,
     parse_glucose_jsonl,
     resolve_glucose_file,
 )
+from meals import DEFAULT_MEALS_PATH
 
 GLUCOSE_FIELDS = ("timestamp", "mmol_l", "mg_dl", "trend")
 EVENT_FIELDS = ("timestamp", "type", "carbs_grams", "carbs_servings", "non_numeric_food", "notes")
@@ -55,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", type=Path, default=None, help="Optional path to glucose.jsonl/json1")
     parser.add_argument("--output", type=Path, default=Path("glucose.csv"), help="Glucose CSV path")
     parser.add_argument("--events-output", type=Path, default=None, help="Also write meals/notes to this CSV")
+    parser.add_argument("--meals-file", type=Path, default=DEFAULT_MEALS_PATH, help="Logged meals to include in the events CSV")
     parser.add_argument("--demo", action="store_true", help="Use demo data")
     args = parser.parse_args(argv)
 
@@ -71,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
             print("No glucose.jsonl found (use --input or --demo).", file=sys.stderr)
             return 1
         readings, events = parse_glucose_jsonl(path)
+        events = merge_meals(events, parse_custom_meals_jsonl(args.meals_file))
 
     with args.output.open("w", newline="", encoding="utf-8") as fh:
         n = write_glucose_csv(readings, fh)

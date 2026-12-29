@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import stat
 import threading
@@ -75,7 +76,7 @@ def parse_meal_time(raw: str | None) -> datetime:
             )
 
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=datetime.now().astimezone().tzinfo)
+        dt = dt.astimezone()  # local time, with the DST offset of that date
     return dt
 
 
@@ -103,8 +104,13 @@ def add_custom_meal(
     meal = _build_meal(food, carbs_grams, meal_time, glucose_path)
 
     meals_path.parent.mkdir(parents=True, exist_ok=True)
-    with _WRITE_LOCK, meals_path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(meal.to_dict(), ensure_ascii=False) + "\n")
+    with _WRITE_LOCK, meals_path.open("a+b") as handle:
+        # A hand-edited file may lack the final newline; do not merge two records.
+        if handle.seek(0, os.SEEK_END):
+            handle.seek(-1, os.SEEK_END)
+            if handle.read(1) != b"\n":
+                handle.write(b"\n")
+        handle.write((json.dumps(meal.to_dict(), ensure_ascii=False) + "\n").encode("utf-8"))
 
     return meal
 
@@ -119,8 +125,8 @@ def _build_meal(
     food_clean = food.strip()
     if not food_clean:
         raise ValueError("Food description cannot be empty.")
-    if carbs_grams < 0:
-        raise ValueError("Carbs in grams cannot be negative.")
+    if not math.isfinite(carbs_grams) or carbs_grams < 0:
+        raise ValueError("Carbs in grams must be zero or more.")
 
     readings: list[GlucoseReading] = []
     resolved_glucose, _ = resolve_glucose_file(glucose_path)
@@ -231,6 +237,14 @@ def load_custom_meals(meals_path: Path = DEFAULT_MEALS_PATH) -> list[dict[str, A
     return records
 
 
+def positive_int(raw: str) -> int:
+    """argparse type: a whole number of at least 1."""
+    value = int(raw)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
+
+
 def _prompt_if_missing(value: str | None, prompt_text: str) -> str:
     if value is not None and value.strip():
         return value.strip()
@@ -265,28 +279,30 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     list_parser = subparsers.add_parser("list", help="List recent custom meals")
-    list_parser.add_argument("--limit", type=int, default=20, help="Max meals to show")
+    list_parser.add_argument("--limit", type=positive_int, default=20, help="Max meals to show")
 
     args = parser.parse_args(argv)
 
     if args.command == "add":
-        food = _prompt_if_missing(args.food, "Food: ")
-        if args.carbs is not None:
-            carbs = args.carbs
-        else:
-            carbs = float(input("Carbs (g): ").strip())
-        time_raw = args.time
-        if time_raw is None and args.food is None:
-            time_raw = input("Time (YYYY-MM-DD HH:MM or 'now' [now]): ").strip() or "now"
-        meal_time = parse_meal_time(time_raw)
+        try:
+            food = _prompt_if_missing(args.food, "Food: ")
+            if args.carbs is not None:
+                carbs = args.carbs
+            else:
+                carbs = float(input("Carbs (g): ").strip().replace(",", "."))
+            time_raw = args.time
+            if time_raw is None and args.food is None:
+                time_raw = input("Time (YYYY-MM-DD HH:MM or 'now' [now]): ").strip() or "now"
 
-        meal = add_custom_meal(
-            food=food,
-            carbs_grams=carbs,
-            meal_time=meal_time,
-            meals_path=args.meals_file,
-            glucose_path=args.glucose_file,
-        )
+            meal = add_custom_meal(
+                food=food,
+                carbs_grams=carbs,
+                meal_time=parse_meal_time(time_raw),
+                meals_path=args.meals_file,
+                glucose_path=args.glucose_file,
+            )
+        except (ValueError, FileNotFoundError) as exc:
+            parser.error(str(exc))
         glucose_info = (
             f"{meal.closest_glucose_mmol} mmol/L (Δ {meal.closest_glucose_delta_minutes} min)"
             if meal.closest_glucose_mmol is not None

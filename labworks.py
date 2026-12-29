@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -105,22 +106,33 @@ def resolve_data_file(
 
 
 def _load_json_records(path: Path) -> list[dict[str, Any]]:
-    """Load JSON array or JSONL records from a file."""
+    """Load JSON array or JSONL records from a file, skipping anything unreadable."""
     text = path.read_text(encoding="utf-8").strip()
     if not text:
         return []
     if text.startswith("["):
-        data = json.loads(text)
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError:
+            return []
         return [r for r in data if isinstance(r, dict)]
     records: list[dict[str, Any]] = []
     for line in text.splitlines():
-        line = line.strip()
-        if not line:
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
             continue
-        obj = json.loads(line)
         if isinstance(obj, dict):
             records.append(obj)
     return records
+
+
+def _to_float(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _parse_iso_datetime(raw: str) -> datetime | None:
@@ -149,12 +161,12 @@ def parse_lab_glucose(path: Path) -> list[LabGlucoseEntry]:
         dt = _parse_iso_datetime(ts_raw)
         if dt is None:
             continue
-        val_mmol = rec.get("value")
-        val_mg = rec.get("value_in_mg_per_dl")
+        val_mmol = _to_float(rec.get("value"))
+        val_mg = _to_float(rec.get("value_in_mg_per_dl"))
         if val_mmol is None and val_mg is None:
             continue
-        mmol = float(val_mmol) if val_mmol is not None else float(val_mg) / EAG_MG_DL_PER_MMOL
-        mg_dl = float(val_mg) if val_mg is not None else mmol * EAG_MG_DL_PER_MMOL
+        mmol = val_mmol if val_mmol is not None else val_mg / EAG_MG_DL_PER_MMOL
+        mg_dl = val_mg if val_mg is not None else mmol * EAG_MG_DL_PER_MMOL
         entries.append(
             LabGlucoseEntry(
                 timestamp=dt,
@@ -172,12 +184,11 @@ def parse_lab_hba1c(path: Path) -> list[LabHbA1cEntry]:
     entries: list[LabHbA1cEntry] = []
     for rec in records:
         datum_raw = rec.get("datum")
-        waarde_raw = rec.get("waarde")
-        if not isinstance(datum_raw, str) or waarde_raw is None:
+        mmol_mol = _to_float(rec.get("waarde"))
+        if not isinstance(datum_raw, str) or mmol_mol is None:
             continue
         try:
             d = date.fromisoformat(datum_raw.strip())
-            mmol_mol = float(waarde_raw)
         except ValueError:
             continue
         a1c_pct = a1c_pct_from_mmol_mol(mmol_mol)

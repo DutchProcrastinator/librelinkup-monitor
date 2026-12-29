@@ -64,6 +64,8 @@ NL: dict[str, str] = {
         "Je meest recente CGM-glucosewaarde. Kleuren: groen 3,9–10,0 mmol/L | geel >10,0–13,9 mmol/L | "
         "oranje >13,9 mmol/L | rood <3,9 mmol/L."
     ),
+    "at {time}": "om {time}",
+    "No readings": "Geen metingen",
     "at {time} · {rate} {unit}/min": "om {time} · {rate} {unit}/min",
     "Time in Range (3.9–10.0)": "Tijd in bereik (3,9–10,0)",
     "Time in Range (70–180)": "Tijd in bereik (70–180)",
