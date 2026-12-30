@@ -29,3 +29,6 @@
 ## 2026-12-18 — Refresh without losing UI state
 - Replaced `<meta http-equiv="refresh">` (kept only inside `<noscript>`) with a JS countdown that calls `location.reload()` and is paused while a dialog is open or a text input is focused (status bar shows "paused").
 - State that must survive a reload: preferences in localStorage (`llu_agp`), per-tab view state in sessionStorage (`llu_meal_draft`, `llu_legend_hidden`, `llu_scroll_y`, disclaimer dismissal). Legend state is keyed by canvas id + dataset label, so it resets on unit/language switch.
+
+## 2026-12-30 — Meal nutrients
+- `kcal`, `fat_grams`, `protein_grams` are optional per meal/item; unknown is left out, never 0. A combined total is only stored when every item has the value, so it is never silently too low. Older meals are not backfilled.

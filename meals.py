@@ -10,12 +10,18 @@ import math
 import os
 import stat
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from dashboard import GlucoseReading, parse_glucose_jsonl, resolve_glucose_file
+from dashboard import (
+    NUTRIENT_FIELDS,
+    GlucoseReading,
+    parse_glucose_jsonl,
+    parse_nutrients,
+    resolve_glucose_file,
+)
 
 DEFAULT_MEALS_PATH = Path.home() / "Documents" / ".librelink" / "meals.jsonl"
 
@@ -34,6 +40,7 @@ class CustomMeal:
     closest_glucose_timestamp: datetime | None = None
     closest_glucose_delta_minutes: float | None = None
     items: tuple[dict[str, Any], ...] = ()  # parts of a combined meal (2 or more)
+    nutrients: dict[str, float] = field(default_factory=dict)  # NUTRIENT_FIELDS that are known
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to a JSON-compatible dictionary."""
@@ -49,29 +56,42 @@ class CustomMeal:
             ),
             "closest_glucose_delta_minutes": self.closest_glucose_delta_minutes,
         }
+        record.update(self.nutrients)
         if self.items:
             record["items"] = list(self.items)
         return record
 
 
-def combine_items(items: list[tuple[str, float]]) -> tuple[str, float, tuple[dict[str, Any], ...]]:
-    """Validate meal items; return the joined food name, total carbs and the parts to store.
+# (food, carbs_grams) with optional nutrient values as a third element.
+MealItem = tuple[str, float] | tuple[str, float, dict[str, float]]
 
-    A single item is a plain meal, so no parts are returned for it.
+
+def combine_items(items: list[MealItem]) -> tuple[str, float, tuple[dict[str, Any], ...], dict[str, float]]:
+    """Validate meal items; return joined food name, total carbs, parts to store and nutrient totals.
+
+    A single item is a plain meal, so no parts are returned for it. A nutrient is
+    only totalled when every item has it, so a total is never silently too low.
     """
     if not items:
         raise ValueError("A meal needs at least one item.")
     parts: list[dict[str, Any]] = []
-    for food, carbs_grams in items:
+    for food, carbs_grams, *extra in items:
         if not food.strip():
             raise ValueError("Food description cannot be empty.")
         if not math.isfinite(carbs_grams) or carbs_grams < 0:
             raise ValueError("Carbs in grams must be zero or more.")
-        parts.append({"food": food.strip(), "carbs_grams": round(float(carbs_grams), 1)})
+        nutrients = {key: round(value, 1) for key, value in parse_nutrients(extra[0] if extra else {}).items()}
+        parts.append({"food": food.strip(), "carbs_grams": round(float(carbs_grams), 1), **nutrients})
+    totals = {
+        key: round(sum(p[key] for p in parts), 1)
+        for key in NUTRIENT_FIELDS
+        if all(key in p for p in parts)
+    }
     return (
         " + ".join(p["food"] for p in parts),
         round(sum(p["carbs_grams"] for p in parts), 1),
         tuple(parts) if len(parts) > 1 else (),
+        totals,
     )
 
 
@@ -124,7 +144,7 @@ def add_custom_meal(
     meal_time: datetime,
     meals_path: Path = DEFAULT_MEALS_PATH,
     glucose_path: Path | None = None,
-    items: list[tuple[str, float]] | None = None,
+    items: list[MealItem] | None = None,
 ) -> CustomMeal:
     """Find closest glucose reading, append meal to meals_path, and return the CustomMeal.
 
@@ -149,12 +169,13 @@ def _build_meal(
     carbs_grams: float,
     meal_time: datetime,
     glucose_path: Path | None,
-    items: list[tuple[str, float]] | None = None,
+    items: list[MealItem] | None = None,
 ) -> CustomMeal:
     """Validate input and attach the closest glucose reading."""
     parts: tuple[dict[str, Any], ...] = ()
+    nutrients: dict[str, float] = {}
     if items is not None:
-        food, carbs_grams, parts = combine_items(items)
+        food, carbs_grams, parts, nutrients = combine_items(items)
     food_clean = food.strip()
     if not food_clean:
         raise ValueError("Food description cannot be empty.")
@@ -175,6 +196,7 @@ def _build_meal(
         closest_glucose_timestamp=closest.timestamp if closest is not None else None,
         closest_glucose_delta_minutes=delta_min,
         items=parts,
+        nutrients=nutrients,
     )
 
 
@@ -234,7 +256,7 @@ def update_custom_meal(
     meal_time: datetime | None = None,
     meals_path: Path = DEFAULT_MEALS_PATH,
     glucose_path: Path | None = None,
-    items: list[tuple[str, float]] | None = None,
+    items: list[MealItem] | None = None,
 ) -> CustomMeal:
     """Change a logged meal; meal_time=None keeps the original time."""
     if meal_time is None:

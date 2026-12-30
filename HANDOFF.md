@@ -1,11 +1,12 @@
 # HANDOFF.md
 
 ## Completed
+- 2026-12-30: meals store optional calories, fat and protein (form, list, tooltip, CSV). Tested in the browser with demo data; pushed, not yet deployed to the LXC.
 - 2026-12-30: meal search knows Dutch dish aliases and includes NEVO 2025 dishes and unpackaged food; deployed to the LXC with the zip. Files: `foods.py`, `dashboard.py`, `i18n.py`, `tests/test_foods.py`, `README.md`.
 - Earlier: meals with several items, Open Food Facts product search with a local cache (both deployed).
 
 ## Current State
-- 30 tests pass; nothing uncommitted. NEVO results not checked visually in the form; meal form not yet tried on a real phone.
+- 33 tests pass; nothing uncommitted. NEVO results not checked visually in the form; meal form not yet tried on a real phone.
 - NEVO results have no serving size, so grams are entered by hand.
 - Minor, unfixed: target labels in the hourly patterns and Lab Results stay mmol/L in mg/dL mode; no DNS-rebinding protection or login.
 - Open Food Facts often answers 503; cached products and NEVO still work.

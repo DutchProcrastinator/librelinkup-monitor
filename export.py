@@ -11,6 +11,7 @@ from typing import TextIO
 
 from dashboard import (
     EventMarker,
+    NUTRIENT_FIELDS,
     GlucoseReading,
     generate_demo_readings,
     merge_meals,
@@ -21,7 +22,7 @@ from dashboard import (
 from meals import DEFAULT_MEALS_PATH
 
 GLUCOSE_FIELDS = ("timestamp", "mmol_l", "mg_dl", "trend")
-EVENT_FIELDS = ("timestamp", "type", "carbs_grams", "carbs_servings", "non_numeric_food", "notes")
+EVENT_FIELDS = ("timestamp", "type", "carbs_grams", "carbs_servings", "non_numeric_food", "notes", *NUTRIENT_FIELDS)
 MG_DL_PER_MMOL = 18.0182
 
 
@@ -49,6 +50,7 @@ def write_events_csv(events: list[EventMarker], out: TextIO) -> int:
             "" if e.carbs_servings is None else e.carbs_servings,
             int(e.non_numeric_food),
             e.notes,
+            *[e.nutrients.get(key, "") for key in NUTRIENT_FIELDS],
         ])
     return len(rows)
 

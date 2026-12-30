@@ -15,6 +15,7 @@ Initial project bootstrap and Milestone 1: Interactive Dashboard / Daily & Weekl
 - None.
 
 ## Recently Completed
+- [2026-12-30] Meals store optional calories, fat and protein, filled from product search; shown in the meal list, tooltip, totals and events CSV.
 - [2026-12-30] Meal search includes NEVO 2025 (dishes and unpackaged food), read from the RIVM zip in `~/Documents/.librelink`.
 - [2026-12-30] Meal search knows aliases (`peenstamp`, `wortelstamp` → hutspot; `stamp` → stamppot).
 - [2026-12-30] A meal can hold several items ("+ Add another item"); carbs are totalled.

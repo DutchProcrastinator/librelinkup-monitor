@@ -67,7 +67,8 @@ journalctl --user -u librelinkup-monitor.service -n 20
 - Language selector (English / Nederlands), remembered between refreshes.
 - Hover a meal dot to see baseline, peak and recovery time (back within 0.5 mmol/L of the pre-meal baseline for 30 min).
 - Combined meal: **+ Add another item** adds a second, third, … food to the same meal; the carbs are added up and the items can be edited or removed later.
-- Fix a mistake in a logged meal: **Logged Meals** → **Edit** changes food, carbs or time, or deletes it (needs `--serve`; meals coming from `glucose.jsonl` are read-only).
+- Calories, fat and protein are optional. A product search fills them in (per your amount) when known, or type them yourself; a combined meal only shows a total for a value every item has. They are also in the events CSV.
+- Fix a mistake in a logged meal: **Logged Meals** → **Edit** changes food, carbs, nutrients or time, or deletes it (needs `--serve`; meals coming from `glucose.jsonl` are read-only).
 - ←/→ pager to step through earlier periods of the selected range.
 
 ## License

@@ -17,7 +17,7 @@ import statistics
 import threading
 import urllib.parse
 import webbrowser
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -64,6 +64,16 @@ class GlucoseReading:
     trend: int | None = None
 
 
+# Optional per-portion values of a logged meal, next to the required carbs_grams.
+NUTRIENT_FIELDS = ("kcal", "fat_grams", "protein_grams")
+
+
+def parse_nutrients(raw: dict[str, Any]) -> dict[str, float]:
+    """The known nutrient values of a meal record or item; missing or invalid ones are left out."""
+    values = {key: _to_float(raw.get(key)) for key in NUTRIENT_FIELDS}
+    return {key: value for key, value in values.items() if value is not None and math.isfinite(value) and value >= 0}
+
+
 @dataclass(frozen=True)
 class EventMarker:
     """Meal (type 5) or Note (type 6) event from glucose.jsonl."""
@@ -76,6 +86,7 @@ class EventMarker:
     non_numeric_food: bool = False
     custom_timestamp: str | None = None  # raw meals.jsonl timestamp; set = editable
     items: tuple[dict[str, Any], ...] = ()  # parts of a combined meal
+    nutrients: dict[str, float] = field(default_factory=dict)  # NUTRIENT_FIELDS that are known
 
 
 def resolve_glucose_file(explicit_path: Path | None = None) -> tuple[Path | None, str]:
@@ -229,7 +240,11 @@ def _parse_meal_items(raw: Any) -> tuple[dict[str, Any], ...]:
     if not isinstance(raw, list):
         return ()
     return tuple(
-        {"food": str(item.get("food") or "").strip(), "carbs_grams": _to_float(item.get("carbs_grams"))}
+        {
+            "food": str(item.get("food") or "").strip(),
+            "carbs_grams": _to_float(item.get("carbs_grams")),
+            **parse_nutrients(item),
+        }
         for item in raw
         if isinstance(item, dict) and str(item.get("food") or "").strip()
     )
@@ -264,6 +279,7 @@ def parse_custom_meals_jsonl(path: Path) -> list[EventMarker]:
                     carbs_grams=carbs_grams,
                     custom_timestamp=record.get("timestamp"),
                     items=_parse_meal_items(record.get("items")),
+                    nutrients=parse_nutrients(record),
                 )
             )
     return meals
@@ -372,6 +388,7 @@ def render_dashboard_html(
             "non_numeric_food": e.non_numeric_food,
             "custom_timestamp": e.custom_timestamp,
             "items": list(e.items),
+            **e.nutrients,
         }
         for e in (events or [])
     ]
@@ -764,6 +781,20 @@ def render_dashboard_html(
           Carbs (grams)
           <input type="number" id="meal-carbs" required min="0" step="0.1" placeholder="e.g. 45" style="padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
         </label>
+        <div style="display:flex; gap:0.5rem; font-size:0.85rem; color:var(--muted);">
+          <label style="display:flex; flex-direction:column; gap:0.3rem; flex:1; min-width:0;">
+            Calories (kcal)
+            <input type="number" id="meal-kcal" min="0" step="any" inputmode="decimal" style="width:100%; box-sizing:border-box; padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
+          </label>
+          <label style="display:flex; flex-direction:column; gap:0.3rem; flex:1; min-width:0;">
+            Fat (g)
+            <input type="number" id="meal-fat" min="0" step="any" inputmode="decimal" style="width:100%; box-sizing:border-box; padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
+          </label>
+          <label style="display:flex; flex-direction:column; gap:0.3rem; flex:1; min-width:0;">
+            Protein (g)
+            <input type="number" id="meal-protein" min="0" step="any" inputmode="decimal" style="width:100%; box-sizing:border-box; padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
+          </label>
+        </div>
         <button type="button" id="add-item-btn" style="align-self:flex-start; padding:0.35rem 0.75rem; border-radius:8px; border:1px solid var(--border); background:transparent; color:var(--text); font-size:0.85rem; cursor:pointer;">+ Add another item</button>
         <div style="display:flex; flex-direction:column; gap:0.35rem; font-size:0.85rem; color:var(--muted);">
           <label id="meal-now-row" style="display:flex; align-items:center; gap:0.45rem; color:var(--text); cursor:pointer;">
@@ -1002,6 +1033,13 @@ def render_dashboard_html(
       let out = (LANG === 'nl' && I18N_NL[s]) || s;
       if (vars) out = out.replace(/\\{{(\\w+)\\}}/g, (m, k) => (k in vars ? vars[k] : m));
       return out;
+    }}
+    // Calories, fat and protein of a meal or item; unknown values are skipped.
+    function nutrientText(v) {{
+      return [['kcal', '{{g}} kcal'], ['fat_grams', '{{g}}g fat'], ['protein_grams', '{{g}}g protein']]
+        .filter(([key]) => v[key] != null)
+        .map(([key, label]) => t(label, {{ g: Math.round(v[key] * 10) / 10 }}))
+        .join(' · ');
     }}
     // Keep series hidden via a chart legend hidden after re-render and reload (per tab).
     (function () {{
@@ -1583,8 +1621,8 @@ def render_dashboard_html(
                     const m = mealMeta[ctx.dataIndex];
                     const carbs = m.carbs_grams != null ? t('{{g}}g carbs', {{ g: m.carbs_grams }}) : (m.non_numeric_food ? t('non-numeric food') : '');
                     const what = m.items?.length
-                      ? [carbs, ...m.items.map(i => [i.food, i.carbs_grams != null ? t('{{g}}g carbs', {{ g: i.carbs_grams }}) : ''].filter(Boolean).join(' — '))]
-                      : [[carbs, m.notes].filter(Boolean).join(' — ')];
+                      ? [carbs, nutrientText(m), ...m.items.map(i => [i.food, i.carbs_grams != null ? t('{{g}}g carbs', {{ g: i.carbs_grams }}) : ''].filter(Boolean).join(' — '))]
+                      : [[carbs, m.notes].filter(Boolean).join(' — '), nutrientText(m)];
                     return [...what, ...recoveryLines(new Date(m.t).getTime())].filter(Boolean);
                   }}
                   if (ctx.datasetIndex === 2 && noteMeta[ctx.dataIndex]) {{
@@ -2203,6 +2241,12 @@ def render_dashboard_html(
       const foodInput = document.getElementById("meal-food");
       const carbsInput = document.getElementById("meal-carbs");
       const deleteBtn = document.getElementById("delete-meal-btn");
+      // Optional values: stored name, input, product value per 100 g.
+      const NUTRIENTS = [
+        ["kcal", document.getElementById("meal-kcal"), "kcal_100g"],
+        ["fat_grams", document.getElementById("meal-fat"), "fat_100g"],
+        ["protein_grams", document.getElementById("meal-protein"), "protein_100g"],
+      ];
       // null while adding; {{ timestamp, food, time }} of the meal being edited otherwise.
       let editing = null;
 
@@ -2213,7 +2257,20 @@ def render_dashboard_html(
       const addItemBtn = document.getElementById("add-item-btn");
 
       function fieldsEmpty() {{
-        return !foodInput.value.trim() && !carbsInput.value;
+        return !foodInput.value.trim() && !carbsInput.value && NUTRIENTS.every(([, input]) => !input.value);
+      }}
+
+      // The typed food with whichever optional values are filled in.
+      function typedItem() {{
+        const item = {{ food: foodInput.value.trim(), carbs_grams: parseFloat(carbsInput.value) }};
+        NUTRIENTS.forEach(([key, input]) => {{ if (input.value) item[key] = parseFloat(input.value); }});
+        return item;
+      }}
+
+      function fillFields(item) {{
+        foodInput.value = item.food || "";
+        carbsInput.value = item.carbs_grams ?? "";
+        NUTRIENTS.forEach(([key, input]) => {{ input.value = item[key] ?? ""; }});
       }}
 
       // With items listed, the fields may stay empty; a half-filled pair is still required.
@@ -2221,22 +2278,28 @@ def render_dashboard_html(
         foodInput.required = carbsInput.required = !items.length || !fieldsEmpty();
         const sum = items.reduce((a, i) => a + i.carbs_grams, parseFloat(carbsInput.value) || 0);
         totalEl.style.display = items.length ? "" : "none";
-        totalEl.textContent = t("Total: {{g}}g carbs", {{ g: Math.round(sum * 10) / 10 }});
+        // A nutrient total is only shown when every item has that value.
+        const all = fieldsEmpty() ? items : [...items, typedItem()];
+        const totals = {{}};
+        NUTRIENTS.forEach(([key]) => {{
+          if (all.every(i => i[key] != null)) totals[key] = all.reduce((a, i) => a + i[key], 0);
+        }});
+        totalEl.textContent = [t("Total: {{g}}g carbs", {{ g: Math.round(sum * 10) / 10 }}), nutrientText(totals)].filter(Boolean).join(" · ");
       }}
 
       // Move the typed food into the list; false if it is incomplete.
       function commitFields() {{
         foodInput.required = carbsInput.required = true;
-        const food = foodInput.value.trim();
-        const carbs = parseFloat(carbsInput.value);
-        if (!food || !(carbs >= 0) || !carbsInput.checkValidity()) {{
-          if (food) carbsInput.reportValidity();
+        const item = typedItem();
+        const invalid = [carbsInput, ...NUTRIENTS.map(([, input]) => input)].find(input => !input.checkValidity());
+        if (!item.food || !(item.carbs_grams >= 0) || invalid) {{
+          if (item.food) (invalid || carbsInput).reportValidity();
           else foodInput.reportValidity();
           syncRequired();
           return false;
         }}
-        items.push({{ food, carbs_grams: carbs }});
-        foodInput.value = carbsInput.value = "";
+        items.push(item);
+        fillFields({{}});
         resetSearch();
         renderItems();
         return true;
@@ -2249,7 +2312,7 @@ def render_dashboard_html(
           row.style.cssText = "display:flex; align-items:center; gap:0.5rem; padding:0.3rem 0; border-bottom:1px solid var(--border);";
           const what = document.createElement("span");
           what.style.cssText = "flex:1; min-width:0; overflow-wrap:anywhere;";
-          what.textContent = `${{item.food}} — ${{t("{{g}}g carbs", {{ g: item.carbs_grams }})}}`;
+          what.textContent = `${{item.food}} — ${{[t("{{g}}g carbs", {{ g: item.carbs_grams }}), nutrientText(item)].filter(Boolean).join(" · ")}}`;
           const edit = document.createElement("button");
           edit.type = "button";
           edit.textContent = t("Edit");
@@ -2257,8 +2320,7 @@ def render_dashboard_html(
             if (!fieldsEmpty() && !commitFields()) return;
             items.splice(items.indexOf(item), 1);
             resetSearch();
-            foodInput.value = item.food;
-            carbsInput.value = item.carbs_grams;
+            fillFields(item);
             renderItems();
           }});
           const remove = document.createElement("button");
@@ -2277,7 +2339,7 @@ def render_dashboard_html(
       }}
 
       function setItems(list) {{
-        items = list.map(i => ({{ food: i.food, carbs_grams: i.carbs_grams ?? 0 }}));
+        items = list.map(i => ({{ ...i, carbs_grams: i.carbs_grams ?? 0 }}));
         renderItems();
       }}
 
@@ -2296,8 +2358,7 @@ def render_dashboard_html(
         const time = d.toISOString().slice(0, 16);
         setEditing({{ timestamp: ev.custom_timestamp, food: ev.notes, time }});
         const combined = ev.items?.length > 1;
-        foodInput.value = combined ? "" : ev.notes;
-        carbsInput.value = combined ? "" : (ev.carbs_grams ?? "");
+        fillFields(combined ? {{}} : {{ ...ev, food: ev.notes }});
         setItems(combined ? ev.items : []);
         nowCb.checked = false;
         timeInput.disabled = false;
@@ -2315,7 +2376,7 @@ def render_dashboard_html(
           when.textContent = new Date(ev.t).toLocaleString(LOCALE, {{ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }});
           const what = document.createElement("span");
           what.style.cssText = "flex:1; min-width:0; overflow-wrap:anywhere;";
-          what.textContent = [ev.notes, ev.carbs_grams != null ? t("{{g}}g carbs", {{ g: ev.carbs_grams }}) : ""].filter(Boolean).join(" — ");
+          what.textContent = [ev.notes, [ev.carbs_grams != null ? t("{{g}}g carbs", {{ g: ev.carbs_grams }}) : "", nutrientText(ev)].filter(Boolean).join(" · ")].filter(Boolean).join(" — ");
           const btn = document.createElement("button");
           btn.type = "button";
           btn.textContent = t("Edit");
@@ -2351,6 +2412,9 @@ def render_dashboard_html(
         const grams = parseFloat(gramsInput.value);
         if (!product || !(grams >= 0)) return;
         carbsInput.value = Math.round(product.carbs_100g * grams / 10) / 10;
+        NUTRIENTS.forEach(([, input, per100]) => {{
+          input.value = product[per100] == null ? "" : Math.round(product[per100] * grams / 10) / 10;
+        }});
         foodInput.value = `${{product.label}} ${{grams}} g`;
         syncRequired();
       }}
@@ -2358,15 +2422,20 @@ def render_dashboard_html(
       function pickProduct(item) {{
         resetSearch();
         product = item;
-        foodInput.value = item.label;
-        carbsInput.value = "";
+        fillFields({{ food: item.label }});
         amountEl.style.display = "flex";
         document.getElementById("food-servings-row").style.display = item.serving_g ? "flex" : "none";
         gramsInput.value = item.serving_g || "";
         servingsInput.value = item.serving_g ? 1 : "";
         applyAmount();
-        searchStatus.textContent = t("{{c}} g carbs per 100 g", {{ c: item.carbs_100g }});
+        searchStatus.textContent = per100Text(item);
         gramsInput.focus();
+      }}
+
+      function per100Text(item) {{
+        const values = {{}};
+        NUTRIENTS.forEach(([key, , per100]) => {{ values[key] = item[per100]; }});
+        return [t("{{c}} g carbs per 100 g", {{ c: item.carbs_100g }}), nutrientText(values)].filter(Boolean).join(" · ");
       }}
 
       function showResults(items) {{
@@ -2376,7 +2445,7 @@ def render_dashboard_html(
           btn.style.cssText = "display:block; width:100%; text-align:left; padding:0.45rem 0.65rem; border:none; border-bottom:1px solid var(--border); background:transparent; color:var(--text); cursor:pointer; overflow-wrap:anywhere;";
           const info = document.createElement("small");
           info.style.cssText = "display:block; color:var(--muted);";
-          info.textContent = [t("{{c}} g carbs per 100 g", {{ c: item.carbs_100g }}), item.quantity].filter(Boolean).join(" · ");
+          info.textContent = [per100Text(item), item.quantity].filter(Boolean).join(" · ");
           btn.append(item.label, info);
           btn.addEventListener("click", () => pickProduct(item));
           return btn;
@@ -2457,8 +2526,9 @@ def render_dashboard_html(
         try {{
           if (saved || modal.style.display === "none") {{ sessionStorage.removeItem(DRAFT_KEY); return; }}
           sessionStorage.setItem(DRAFT_KEY, JSON.stringify({{
-            food: document.getElementById("meal-food").value,
-            carbs: document.getElementById("meal-carbs").value,
+            food: foodInput.value,
+            carbs: carbsInput.value,
+            nutrients: NUTRIENTS.map(([, input]) => input.value),
             now: nowCb.checked,
             time: timeInput.value,
             items,
@@ -2471,6 +2541,7 @@ def render_dashboard_html(
         if (draft) {{
           document.getElementById("meal-food").value = draft.food || "";
           document.getElementById("meal-carbs").value = draft.carbs || "";
+          NUTRIENTS.forEach(([, input], n) => {{ input.value = draft.nutrients?.[n] || ""; }});
           nowCb.checked = draft.now !== false;
           timeInput.disabled = nowCb.checked;
           timeInput.value = draft.time || localIsoMinute();
@@ -2498,7 +2569,7 @@ def render_dashboard_html(
       form.addEventListener("submit", async (e) => {{
         e.preventDefault();
         const all = items.slice();
-        if (!fieldsEmpty()) all.push({{ food: foodInput.value.trim(), carbs_grams: parseFloat(carbsInput.value) }});
+        if (!fieldsEmpty()) all.push(typedItem());
         // When editing, an untouched time is left out so the original is kept exactly.
         const timeVal = editing
           ? (timeInput.value === editing.time ? null : timeInput.value)
@@ -2775,7 +2846,7 @@ def serve_dashboard(
                 self._send_json(400, {"error": "original meal timestamp and food are required"})
                 return
 
-            items: list[tuple[str, float]] = []
+            items: list[tuple[str, float, dict[str, float]]] = []
             if action != "delete":
                 # Either a list of items, or a single food and carbs_grams.
                 raw_items = payload.get("items", [payload])
@@ -2797,7 +2868,11 @@ def serve_dashboard(
                     if not math.isfinite(carbs_grams) or carbs_grams < 0:
                         self._send_json(400, {"error": "carbs_grams must be zero or more"})
                         return
-                    items.append((str(raw["food"]), carbs_grams))
+                    nutrients = parse_nutrients(raw)
+                    if any(raw.get(key) not in (None, "") and key not in nutrients for key in NUTRIENT_FIELDS):
+                        self._send_json(400, {"error": "kcal, fat_grams and protein_grams must be zero or more"})
+                        return
+                    items.append((str(raw["food"]), carbs_grams, nutrients))
 
             try:
                 result: dict[str, Any] = {}
