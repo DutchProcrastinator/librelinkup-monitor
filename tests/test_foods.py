@@ -67,3 +67,17 @@ def test_rank_drops_unknown_carbs_and_puts_logged_first() -> None:
         ["Skyr (Merk) 150 g"],
     )
     assert [item["label"] for item in ranked] == ["Skyr (Merk)", "Appel (Merk)"]
+
+
+def test_aliases_find_dutch_dishes(tmp_path) -> None:
+    path = tmp_path / "foods.jsonl"
+    foods.cache_products(
+        [
+            {"code": "1", "name": "Hutspot rookworst", "brands": ""},
+            {"code": "2", "name": "Stamppot boerenkool", "brands": ""},
+        ],
+        path,
+    )
+    for query in ("peenstamp", "Wortelstamppot", "hutspot"):
+        assert [p["code"] for p in foods.search_cache(query, path)] == ["1"]
+    assert [p["code"] for p in foods.search_cache("stamp", path)] == ["2"]

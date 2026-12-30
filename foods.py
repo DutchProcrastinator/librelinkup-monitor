@@ -34,6 +34,14 @@ NUTRIENTS = {
     "fiber_100g": "fiber_100g",
 }
 
+# Regional or short names, mapped to the word product names use.
+ALIASES = {
+    "peenstamp": "hutspot",
+    "wortelstamp": "hutspot",
+    "wortelstamppot": "hutspot",
+    "stamp": "stamppot",
+}
+
 Product = dict[str, Any]
 
 # Everything a failed request can raise (URLError and timeouts are OSErrors).
@@ -113,15 +121,19 @@ def cache_products(products: list[Product], path: Path = DEFAULT_FOODS_PATH) -> 
 
 
 def search_cache(query: str, path: Path = DEFAULT_FOODS_PATH) -> list[Product]:
-    """Return cached products whose name or brand contains every word of query."""
+    """Return cached products whose name or brand contains every word (or alias) of query."""
     words = query.casefold().split()
     if not words:
         return []
     return [
         product
         for product in load_cache(path).values()
-        if all(word in f"{product['name']} {product['brands']}".casefold() for word in words)
+        if _matches(words, f"{product['name']} {product['brands']}".casefold())
     ]
+
+
+def _matches(words: list[str], text: str) -> bool:
+    return all(word in text or ALIASES.get(word, word) in text for word in words)
 
 
 def _fetch(url: str) -> dict[str, Any]:
@@ -159,7 +171,7 @@ def search_online(
 ) -> list[Product]:
     """Search products sold in the Netherlands, most scanned first, and cache them all."""
     params = {
-        "search_terms": query,
+        "search_terms": " ".join(ALIASES.get(word, word) for word in query.casefold().split()),
         "search_simple": 1,
         "action": "process",
         "json": 1,
