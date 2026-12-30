@@ -6,7 +6,7 @@
 - Researched phone meal loggers: none fit (no public API, no meal time, or no documented diary read), so meals are logged in the dashboard.
 - Deployed to the LXC 2026-12-29; service active, search endpoint answered there.
 
-- Meal search: Dutch dish aliases and NEVO dishes (`foods.py`, zip in `~/Documents/.librelink`). Not yet deployed to the LXC, which also needs the zip.
+- Meal search: Dutch dish aliases and NEVO dishes (`foods.py`, zip in `~/Documents/.librelink`). Deployed to the LXC 2026-12-30 (zip copied to its `~/Documents/.librelink`; a newer NEVO release must be copied there too).
 
 ## Current State
 - 30 tests pass. Not yet tried on a real phone.
