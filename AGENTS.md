@@ -23,6 +23,7 @@
 ## Architecture
 - No third-party runtime dependencies. Personal data (meals, product cache) lives in `~/Documents/.librelink`, never in the repo.
 - Open Food Facts: search online only on an explicit action (10/min limit); cache every returned product.
+- NEVO: read from the RIVM `NEVO*.zip` next to the food cache; never commit or download it (the user accepts RIVM's conditions). Keep values unchanged and show the version.
 
 ## Git Hygiene
 - Make small, atomic commits after verified changes.
