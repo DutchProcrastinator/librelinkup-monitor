@@ -1,7 +1,7 @@
 # HANDOFF.md
 
 ## Completed
-- Meals with several items (2026-12-30; tried in the desktop browser; not yet deployed to the LXC). Files: `meals.py`, `dashboard.py`, `i18n.py`.
+- Meals with several items (2026-12-30; tried in the desktop browser; deployed to the LXC the same day). Files: `meals.py`, `dashboard.py`, `i18n.py`.
 - Product search in the meal form (Open Food Facts, sold in the Netherlands) with a local product cache; header wraps on phones. Files: `foods.py`, `dashboard.py`, `i18n.py`, `tests/test_foods.py`.
 - Researched phone meal loggers: none fit (no public API, no meal time, or no documented diary read), so meals are logged in the dashboard.
 - Deployed to the LXC 2026-12-29; service active, search endpoint answered there.
