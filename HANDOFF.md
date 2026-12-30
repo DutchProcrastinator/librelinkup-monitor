@@ -6,10 +6,10 @@
 - Researched phone meal loggers: none fit (no public API, no meal time, or no documented diary read), so meals are logged in the dashboard.
 - Deployed to the LXC 2026-12-29; service active, search endpoint answered there.
 
-- Search aliases for Dutch dish names (`ALIASES` in `foods.py`), not yet deployed to the LXC.
+- Meal search: Dutch dish aliases and NEVO dishes (`foods.py`, zip in `~/Documents/.librelink`). Not yet deployed to the LXC, which also needs the zip.
 
 ## Current State
-- 28 tests pass. Not yet tried on a real phone.
+- 30 tests pass. Not yet tried on a real phone.
 - Minor, unfixed: target labels in the hourly patterns and Lab Results stay mmol/L in mg/dL mode; no DNS-rebinding protection or login.
 - Open Food Facts often answers 503; cached products still work.
 - Deployed on the small scripts LXC in `~/Documents/Projects/LibreLinkUp-Monitor` (system unit `librelinkup-monitor.service`, port 8000). Deploy: `git pull --ff-only`, then `systemctl restart librelinkup-monitor`.
@@ -17,5 +17,5 @@
 - Food lookup: `python foods.py "query"` (`--offline`), or `GET /api/foods?q=…[&online=1]` (online needs an `X-Food-Search: 1` header).
 
 ## Next Step
-- Pick one (ask user which first): daily meal summary (carbs per day), start/end date-time range picker with calendar, or NEVO foods in the meal search (user downloads the dataset from RIVM; its 2025 conditions are not plain CC BY).
+- Pick one (ask user which first): daily meal summary (carbs per day), start/end date-time range picker with calendar.
 - Files: `TASKS.md`, `dashboard.py`, `foods.py`.

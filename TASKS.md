@@ -10,12 +10,12 @@ Initial project bootstrap and Milestone 1: Interactive Dashboard / Daily & Weekl
 4. Add a meal summary for the day (carbs, and later other stats like fat, calories).
 5. Research: use an external service to add meals from a phone during the day. What is a good free app with an API that supports this?
 
-6. Meal search: add NEVO for home-cooked dishes and unpackaged food (RIVM conditions must be accepted by the user before download).
 
 ## Active Bugs / Blockers
 - None.
 
 ## Recently Completed
+- [2026-12-30] Meal search includes NEVO 2025 (dishes and unpackaged food), read from the RIVM zip in `~/Documents/.librelink`.
 - [2026-12-30] Meal search knows aliases (`peenstamp`, `wortelstamp` → hutspot; `stamp` → stamppot).
 - [2026-12-30] A meal can hold several items ("+ Add another item"); carbs are totalled.
 - [2026-12-29] `foods.py`: Open Food Facts lookup (products sold in the Netherlands) with a local product cache.

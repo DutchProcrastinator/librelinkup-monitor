@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import urllib.error
+import zipfile
 
 import pytest
 
@@ -81,3 +82,25 @@ def test_aliases_find_dutch_dishes(tmp_path) -> None:
     for query in ("peenstamp", "Wortelstamppot", "hutspot"):
         assert [p["code"] for p in foods.search_cache(query, path)] == ["1"]
     assert [p["code"] for p in foods.search_cache("stamp", path)] == ["2"]
+
+
+def test_search_nevo_reads_zip_next_to_cache(tmp_path) -> None:
+    header = (
+        "NEVO-versie/NEVO-version|NEVO-code|Voedingsmiddelnaam/Dutch food name|"
+        "Engelse naam/Food name|Synoniem|CHO (g)"
+    )
+    row = "NEVO-Online 2025 9.0|1485|Stamppot wortel/ui|Hotchpotch|Hutspot bereid|9,5"
+    with zipfile.ZipFile(tmp_path / "NEVO2025_v9.0.zip", "w") as bundle:
+        bundle.writestr("NEVO2025_v9.0.csv", f"{header}\n{row}\n")
+    path = tmp_path / "foods.jsonl"
+
+    (item,) = foods.search_cache("peenstamp", path)
+    assert item["carbs_100g"] == 9.5
+    assert item["quantity"] == "Hutspot bereid · NEVO 2025/9.0"
+    assert foods.rank([item], [])[0]["label"] == "Stamppot wortel/ui"
+    assert foods.search_nevo("kaas", path) == []
+
+
+def test_search_nevo_ignores_broken_zip(tmp_path) -> None:
+    (tmp_path / "NEVO2025_v9.0.zip").write_bytes(b"not a zip")
+    assert foods.search_nevo("hutspot", tmp_path / "foods.jsonl") == []

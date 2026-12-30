@@ -758,7 +758,7 @@ def render_dashboard_html(
               <input type="number" id="food-servings" min="0" step="any" inputmode="decimal" style="width:100%; box-sizing:border-box; padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
             </label>
           </div>
-          <div style="font-size:0.75rem;">Product data: Open Food Facts (ODbL). Check values against the package.</div>
+          <div style="font-size:0.75rem;">Food data: NEVO-online (RIVM) and Open Food Facts (ODbL). Check values against the package.</div>
         </div>
         <label style="display:flex; flex-direction:column; gap:0.3rem; font-size:0.85rem; color:var(--muted);">
           Carbs (grams)
@@ -2706,7 +2706,8 @@ def serve_dashboard(
 
             try:
                 if online:
-                    products = foods.search_online(query, retry_delays=(2.0, 4.0))
+                    products = foods.search_nevo(query)
+                    products += foods.search_online(query, retry_delays=(2.0, 4.0))
                 else:
                     products = foods.search_cache(query)
                 logged = [

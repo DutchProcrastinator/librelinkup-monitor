@@ -210,8 +210,8 @@ NL: dict[str, str] = {
     "Search products": "Producten zoeken",
     "Amount (grams)": "Hoeveelheid (gram)",
     "Servings": "Porties",
-    "Product data: Open Food Facts (ODbL). Check values against the package.": (
-        "Productgegevens: Open Food Facts (ODbL). Controleer de waarden op de verpakking."
+    "Food data: NEVO-online (RIVM) and Open Food Facts (ODbL). Check values against the package.": (
+        "Voedingsgegevens: NEVO-online (RIVM) en Open Food Facts (ODbL). Controleer de waarden op de verpakking."
     ),
     "{c} g carbs per 100 g": "{c} g koolhydraten per 100 g",
     "Searching...": "Zoeken...",

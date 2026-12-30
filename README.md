@@ -32,6 +32,8 @@ python foods.py "volkoren brood" --offline  # search only products seen before
 ```
 The dashboard's meal form searches the same way: saved products while you type, Open Food Facts when you press **Search products**, then carbs are calculated from grams or servings.
 
+For home-cooked dishes and unpackaged food, accept the conditions and download the [NEVO dataset](https://www.rivm.nl/en/dutch-food-composition-database/access-nevo-data/request-dataset) (Dutch Food Composition Database), then put the zip as is in `~/Documents/.librelink/`. Its matches are listed first. Source: NEVO-online, RIVM, Bilthoven; the version is shown with each result.
+
 Returned products are cached in `~/Documents/.librelink/foods.jsonl`. Product data © Open Food Facts contributors, [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Values are crowdsourced; check them against the package.
 
 ## Tech Stack
