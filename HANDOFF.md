@@ -1,12 +1,13 @@
 # HANDOFF.md
 
 ## Completed
+- Meals with several items (2026-12-30; tried in the desktop browser; not yet deployed to the LXC). Files: `meals.py`, `dashboard.py`, `i18n.py`.
 - Product search in the meal form (Open Food Facts, sold in the Netherlands) with a local product cache; header wraps on phones. Files: `foods.py`, `dashboard.py`, `i18n.py`, `tests/test_foods.py`.
 - Researched phone meal loggers: none fit (no public API, no meal time, or no documented diary read), so meals are logged in the dashboard.
 - Deployed to the LXC 2026-12-29; service active, search endpoint answered there.
 
 ## Current State
-- 26 tests pass. Not yet tried on a real phone.
+- 27 tests pass. Not yet tried on a real phone.
 - Minor, unfixed: target labels in the hourly patterns and Lab Results stay mmol/L in mg/dL mode; no DNS-rebinding protection or login.
 - Open Food Facts often answers 503; cached products still work.
 - Deployed on the small scripts LXC in `~/Documents/Projects/LibreLinkUp-Monitor` (system unit `librelinkup-monitor.service`, port 8000). Deploy: `git pull --ff-only`, then `systemctl restart librelinkup-monitor`.

@@ -16,6 +16,7 @@ Initial project bootstrap and Milestone 1: Interactive Dashboard / Daily & Weekl
 - None.
 
 ## Recently Completed
+- [2026-12-30] A meal can hold several items ("+ Add another item"); carbs are totalled.
 - [2026-12-29] `foods.py`: Open Food Facts lookup (products sold in the Netherlands) with a local product cache.
 - [2026-12-29] Product search in the meal form: cached products while typing, Open Food Facts on the button, carbs calculated from grams or servings.
 - [2026-12-29] Bug hunt: DST offsets, dropped readings, crashes on bad values, meal loss on append, mg/dL charts, server exposure and cross-site meal POSTs; tests in `tests/test_regressions.py`.

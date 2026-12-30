@@ -15,6 +15,28 @@ from meals import (
 
 
 class TestCustomMeals(unittest.TestCase):
+    def test_combined_meal_stores_items_and_totals(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            meals_path = Path(tmp) / "meals.jsonl"
+            glucose_path = Path(tmp) / "glucose.jsonl"
+            glucose_path.write_text("", encoding="utf-8")
+            when = parse_meal_time("2026-12-12 12:00")
+
+            add_custom_meal("", 0, when, meals_path, glucose_path, items=[("Bread", 30.2), ("Milk", 12)])
+            record = load_custom_meals(meals_path)[0]
+            self.assertEqual((record["food"], record["carbs_grams"]), ("Bread + Milk", 42.2))
+            event = parse_custom_meals_jsonl(meals_path)[0]
+            self.assertEqual([i["food"] for i in event.items], ["Bread", "Milk"])
+
+            # Back to one item: a plain meal again.
+            update_custom_meal(
+                record["timestamp"], "Bread + Milk", "", 0,
+                meals_path=meals_path, glucose_path=glucose_path, items=[("Bread", 30)],
+            )
+            record = load_custom_meals(meals_path)[0]
+            self.assertEqual(record["food"], "Bread")
+            self.assertNotIn("items", record)
+
     def test_parse_meal_time_now_and_past(self) -> None:
         now_dt = parse_meal_time("right now")
         self.assertIsNotNone(now_dt.tzinfo)

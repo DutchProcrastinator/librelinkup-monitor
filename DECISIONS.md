@@ -1,5 +1,7 @@
 # DECISIONS.md — Architecture Decision Log
 
+- [2026-12-30] **Combined meals** — one `meals.jsonl` record: `food` is the item names joined with ` + `, `carbs_grams` the total, and `items` lists the parts (only when 2 or more). Readers that ignore `items` keep working.
+
 - [2026-12-29] **Food data** — Open Food Facts (ODbL), filtered on the Netherlands. Every returned product is cached in `~/Documents/.librelink/foods.jsonl` (outside the repo). Searches are explicit, never as-you-type (10/min limit, frequent 503s).
 
 - [2026-12-29] **Server surface** — `--serve` serves only the dashboard file (and `/`), and `/api/meals` requires `Content-Type: application/json` so other websites cannot post meals. No authentication; DNS rebinding is not covered.
