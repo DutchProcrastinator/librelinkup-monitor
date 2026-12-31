@@ -22,6 +22,7 @@
 
 ## Architecture
 - No third-party runtime dependencies. Personal data (meals, product cache) lives in `~/Documents/.librelink`, never in the repo.
+- Dashboard times shown in the browser go through `clock()` so the 24-hour toggle applies.
 - Open Food Facts: search online only on an explicit action (10/min limit); cache every returned product.
 - NEVO: read from the RIVM `NEVO*.zip` next to the food cache; never commit or download it (the user accepts RIVM's conditions). Keep values unchanged and show the version.
 
