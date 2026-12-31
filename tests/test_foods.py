@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import urllib.error
+import urllib.parse
 import zipfile
 
 import pytest
@@ -36,7 +37,7 @@ def test_search_online_retries_and_caches(tmp_path, monkeypatch) -> None:
         calls.append(url)
         if len(calls) == 1:
             raise urllib.error.URLError("503")
-        return {"products": [RAW]}
+        return {"hits": [RAW]}
 
     monkeypatch.setattr(foods, "_fetch", fake_fetch)
     monkeypatch.setattr(foods.time, "sleep", lambda _: None)
@@ -47,6 +48,20 @@ def test_search_online_retries_and_caches(tmp_path, monkeypatch) -> None:
     assert len(path.read_text(encoding="utf-8").splitlines()) == 1
     assert foods.search_cache("BOTER test", path)[0]["code"] == "123"
     assert foods.search_cache("kaas", path) == []
+
+
+def test_search_online_quotes_words_and_reads_brand_list(tmp_path, monkeypatch) -> None:
+    calls = []
+
+    def fake_fetch(url):
+        calls.append(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query))
+        return {"hits": [{**RAW, "brands": ["xx:AH", "xx:albert-heijn"]}]}
+
+    monkeypatch.setattr(foods, "_fetch", fake_fetch)
+    [product] = foods.search_online('Peenstamp "AND"', tmp_path / "foods.jsonl")
+
+    assert calls[0]["q"] == ['"hutspot" "and" countries:"en:netherlands"']
+    assert product["brands"] == "AH, Albert Heijn"
 
 
 def test_search_online_gives_up(tmp_path, monkeypatch) -> None:

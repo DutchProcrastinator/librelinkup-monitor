@@ -31,10 +31,12 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_FOODS_PATH = Path.home() / "Documents" / ".librelink" / "foods.jsonl"
-SEARCH_URL = "https://world.openfoodfacts.org/cgi/search.pl"
+SEARCH_URL = "https://search.openfoodfacts.org/search"
 USER_AGENT = "LibreLinkUp-Monitor/1.0"
-# Open Food Facts allows 10 searches per minute and often answers 503.
-RETRY_DELAYS = (7.0, 20.0, 40.0)
+# Open Food Facts allows 10 searches per minute and is not always reachable.
+RETRY_DELAYS = (2.0,)
+# Seconds per attempt, so someone waiting on the meal form gets an answer.
+TIMEOUT = 10
 NUTRIENTS = {
     "carbs_100g": "carbohydrates_100g",
     "sugars_100g": "sugars_100g",
@@ -90,16 +92,25 @@ def _text(value: Any) -> str:
     return text.strip()
 
 
+def _brand(tag: str) -> str:
+    """Turn a tag such as "xx:albert-heijn" into "Albert Heijn"."""
+    name = tag.removeprefix("xx:")
+    return name.replace("-", " ").title() if name.islower() else name
+
+
 def parse_product(raw: dict[str, Any]) -> Product | None:
     """Reduce an API product to the cached fields; None without a code and name."""
     code, name = _text(raw.get("code")), _text(raw.get("product_name"))
     if not code or not name:
         return None
     nutriments = raw.get("nutriments") or {}
+    brands = raw.get("brands")
+    if isinstance(brands, list):  # Tagged with a language, e.g. "xx:Lidl".
+        brands = [_brand(str(brand)) for brand in brands]
     return {
         "code": code,
         "name": name,
-        "brands": _text(raw.get("brands")),
+        "brands": _text(brands),
         "quantity": _text(raw.get("quantity")),
         "serving_g": _number(raw.get("serving_quantity")),
         **{key: _number(nutriments.get(source)) for key, source in NUTRIENTS.items()},
@@ -205,7 +216,7 @@ def _matches(words: list[str], text: str) -> bool:
 
 def _fetch(url: str) -> dict[str, Any]:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         return json.load(response)
 
 
@@ -236,17 +247,16 @@ def search_online(
     path: Path = DEFAULT_FOODS_PATH,
     retry_delays: tuple[float, ...] = RETRY_DELAYS,
 ) -> list[Product]:
-    """Search products sold in the Netherlands, most scanned first, and cache them all."""
+    """Search products sold in the Netherlands, best matches first, and cache them all."""
+    # Each word is quoted so that it is never read as query syntax.
+    words = [ALIASES.get(word, word) for word in query.casefold().replace('"', " ").split()]
+    if not words:
+        return []
+    terms = [json.dumps(word, ensure_ascii=False) for word in words]
     params = {
-        "search_terms": " ".join(ALIASES.get(word, word) for word in query.casefold().split()),
-        "search_simple": 1,
-        "action": "process",
-        "json": 1,
+        "q": " ".join((*terms, 'countries:"en:netherlands"')),
+        "langs": "nl,en",
         "page_size": 100,
-        "tagtype_0": "countries",
-        "tag_contains_0": "contains",
-        "tag_0": "netherlands",
-        "sort_by": "unique_scans_n",
         "fields": "code,product_name,brands,quantity,serving_quantity,nutriments",
     }
     url = f"{SEARCH_URL}?{urllib.parse.urlencode(params)}"
@@ -258,7 +268,7 @@ def search_online(
             if delay is None:
                 raise
             time.sleep(delay)
-    products = [item for raw in data.get("products", []) if (item := parse_product(raw))]
+    products = [item for raw in data.get("hits", []) if (item := parse_product(raw))]
     cache_products(products, path)
     return products
 

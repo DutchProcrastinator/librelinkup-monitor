@@ -1,5 +1,7 @@
 # DECISIONS.md — Architecture Decision Log
 
+- [2026-12-31] **Open Food Facts search service** — uses `search.openfoodfacts.org` (search-a-licious); the old `cgi/search.pl` answers 503 or hangs. One retry and a 10 s timeout per attempt, so the form never waits much over 20 s. Results are ordered by relevance, not scan count.
+
 - [2026-12-30] **NEVO** — read straight from the RIVM zip next to the food cache (no import step, never in the repo; the user accepts RIVM's conditions and downloads it). Values are unchanged and each result shows the version. At most 10 NEVO matches, listed before packaged products.
 
 - [2026-12-30] **Combined meals** — one `meals.jsonl` record: `food` is the item names joined with ` + `, `carbs_grams` the total, and `items` lists the parts (only when 2 or more). Readers that ignore `items` keep working.

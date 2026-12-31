@@ -2778,7 +2778,7 @@ def serve_dashboard(
             try:
                 if online:
                     products = foods.search_nevo(query)
-                    products += foods.search_online(query, retry_delays=(2.0, 4.0))
+                    products += foods.search_online(query)
                 else:
                     products = foods.search_cache(query)
                 logged = [
