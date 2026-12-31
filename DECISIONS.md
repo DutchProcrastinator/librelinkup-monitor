@@ -1,5 +1,7 @@
 # DECISIONS.md — Architecture Decision Log
 
+- [2026-12-31] **24-hour clock** — an opt-in toggle (`llu_clock24` in localStorage). `datetime-local` follows the browser locale and cannot be forced, so the toggle swaps in a date field plus an `HH:MM` text field that fill the hidden `datetime-local` value.
+
 - [2026-12-31] **Open Food Facts search service** — uses `search.openfoodfacts.org` (search-a-licious); the old `cgi/search.pl` answers 503 or hangs. One retry and a 10 s timeout per attempt, so the form never waits much over 20 s. Results are ordered by relevance, not scan count.
 
 - [2026-12-30] **NEVO** — read straight from the RIVM zip next to the food cache (no import step, never in the repo; the user accepts RIVM's conditions and downloads it). Values are unchanged and each result shows the version. At most 10 NEVO matches, listed before packaged products.

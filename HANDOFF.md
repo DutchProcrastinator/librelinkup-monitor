@@ -1,6 +1,7 @@
 # HANDOFF.md
 
 ## Completed
+- 2026-12-31: optional 24-hour clock toggle, also for meal times. Tested in the browser with demo data; pushed, not yet deployed to the LXC.
 - 2026-12-31: fixed the product search hanging on "Searching..." by moving to `search.openfoodfacts.org`; deployed to the LXC.
 - 2026-12-30: meals store optional calories, fat and protein (form, list, tooltip, CSV). Tested in the browser with demo data; deployed to the LXC.
 - 2026-12-30: meal search knows Dutch dish aliases and includes NEVO 2025 dishes and unpackaged food; deployed to the LXC with the zip. Files: `foods.py`, `dashboard.py`, `i18n.py`, `tests/test_foods.py`, `README.md`.

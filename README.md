@@ -65,6 +65,7 @@ journalctl --user -u librelinkup-monitor.service -n 20
 
 ## Dashboard features
 - Language selector (English / Nederlands), remembered between refreshes.
+- **24-hour clock** button: shows all times in 24-hour notation and lets you enter a meal time as `HH:MM` (`18:45` or `1845`). Off follows your browser; the choice is remembered.
 - Hover a meal dot to see baseline, peak and recovery time (back within 0.5 mmol/L of the pre-meal baseline for 30 min).
 - Combined meal: **+ Add another item** adds a second, third, … food to the same meal; the carbs are added up and the items can be edited or removed later.
 - Calories, fat and protein are optional. A product search fills them in (per your amount) when known, or type them yourself; a combined meal only shows a total for a value every item has. They are also in the events CSV.

@@ -211,6 +211,8 @@ NL: dict[str, str] = {
     "{g}g protein": "{g}g eiwit",
     "e.g. 45": "bijv. 45",
     "Right now": "Nu meteen",
+    "24-hour clock": "24-uursklok",
+    "Time (24-hour, HH:MM)": "Tijd (24-uurs, UU:MM)",
     "Cancel": "Annuleren",
     "Search products": "Producten zoeken",
     "Amount (grams)": "Hoeveelheid (gram)",

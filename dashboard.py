@@ -802,6 +802,10 @@ def render_dashboard_html(
             Right now
           </label>
           <input type="datetime-local" id="meal-time" disabled style="padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
+          <div id="meal-time-24h" style="display:none; gap:0.5rem;">
+            <input type="date" id="meal-date" aria-label="Date" required disabled style="flex:2; min-width:0; padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
+            <input type="text" id="meal-clock" aria-label="Time (24-hour, HH:MM)" title="Time (24-hour, HH:MM)" placeholder="HH:MM" required disabled inputmode="numeric" maxlength="5" autocomplete="off" pattern="([01]?\\d|2[0-3])[:.]?[0-5]\\d" style="flex:1; min-width:0; padding:0.5rem 0.65rem; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:0.9rem;" />
+          </div>
         </div>
         <div id="meal-status" style="font-size:0.82rem; min-height:1.1rem; color:var(--muted);"></div>
         <div style="display:flex; justify-content:flex-end; gap:0.5rem; margin-top:0.25rem;">
@@ -820,6 +824,7 @@ def render_dashboard_html(
           <option value="en">English</option>
           <option value="nl">Nederlands</option>
         </select>
+        <button type="button" id="clock-toggle" aria-pressed="false" style="border:1px solid var(--border); border-radius:999px; background:var(--card); color:var(--muted); font-weight:600; padding:0.25rem 0.75rem; font-size:0.8rem; cursor:pointer;">24-hour clock</button>
         <button type="button" id="open-meal-modal" style="border:1px solid var(--border); border-radius:999px; background:var(--card); color:var(--text); font-weight:600; padding:0.25rem 0.75rem; font-size:0.8rem; cursor:pointer;">+ Add Meal</button>
         <div class="unit-toggle" role="group" aria-label="Glucose unit" style="display:inline-flex; border:1px solid var(--border); border-radius:999px; overflow:hidden; background:var(--card);">
           <button type="button" class="unit-btn active" data-unit="mmol" style="border:none; background:var(--accent); color:#0f172a; font-weight:600; padding:0.25rem 0.65rem; font-size:0.8rem; cursor:pointer;">mmol/L</button>
@@ -1029,6 +1034,10 @@ def render_dashboard_html(
     let LANG = 'en';
     try {{ if (localStorage.getItem('llu_lang') === 'nl') LANG = 'nl'; }} catch (e) {{}}
     let LOCALE = LANG === 'nl' ? 'nl-NL' : [];
+    // Off: the browser's own clock notation. On: always 24-hour.
+    let CLOCK24 = false;
+    try {{ CLOCK24 = localStorage.getItem('llu_clock24') === '1'; }} catch (e) {{}}
+    const clock = (opts) => CLOCK24 ? {{ ...opts, hourCycle: 'h23' }} : opts;
     function t(s, vars) {{
       let out = (LANG === 'nl' && I18N_NL[s]) || s;
       if (vars) out = out.replace(/\\{{(\\w+)\\}}/g, (m, k) => (k in vars ? vars[k] : m));
@@ -1291,7 +1300,7 @@ def render_dashboard_html(
         timeEl.textContent = t('No readings');
         return;
       }}
-      const time = new Date(pLast.t).toLocaleTimeString(LOCALE, {{ hour: '2-digit', minute: '2-digit' }});
+      const time = new Date(pLast.t).toLocaleTimeString(LOCALE, clock({{ hour: '2-digit', minute: '2-digit' }}));
       latestEl.textContent = `${{fmtVal(pLast.y, 1)}} ${{unitLabel()}}`;
       timeEl.textContent = t('at {{time}}', {{ time }});
       const pPrev = DATA.points[DATA.points.length - 2];
@@ -1615,7 +1624,7 @@ def render_dashboard_html(
                 label: (ctx) => (ctx.datasetIndex === 1 || ctx.datasetIndex === 2)
                   ? ctx.dataset.label
                   : `${{ctx.dataset.label}}: ${{ctx.formattedValue}}`,
-                title: (items) => items.length ? new Date(xMin + items[0].parsed.x * 3600000).toLocaleString(LOCALE, {{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }}) : '',
+                title: (items) => items.length ? new Date(xMin + items[0].parsed.x * 3600000).toLocaleString(LOCALE, clock({{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }})) : '',
                 afterLabel: (ctx) => {{
                   if (ctx.datasetIndex === 1 && mealMeta[ctx.dataIndex]) {{
                     const m = mealMeta[ctx.dataIndex];
@@ -1650,8 +1659,8 @@ def render_dashboard_html(
                 callback: (val) => {{
                   const d = new Date(xMin + val * 3600000);
                   return (xRangeHours && xRangeHours <= 24)
-                    ? d.toLocaleTimeString(LOCALE, {{ hour: '2-digit', minute: '2-digit' }})
-                    : d.toLocaleString(LOCALE, {{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }});
+                    ? d.toLocaleTimeString(LOCALE, clock({{ hour: '2-digit', minute: '2-digit' }}))
+                    : d.toLocaleString(LOCALE, clock({{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }}));
                 }}
               }},
               grid: {{ color: '#1e293b' }}
@@ -1957,8 +1966,8 @@ def render_dashboard_html(
 
     function updateStatusBar() {{
       const now = new Date();
-      document.getElementById('status-now').textContent = now.toLocaleTimeString(LOCALE, timeFmt);
-      document.getElementById('status-refresh').textContent = pageLoadedAt.toLocaleTimeString(LOCALE, timeFmt);
+      document.getElementById('status-now').textContent = now.toLocaleTimeString(LOCALE, clock(timeFmt));
+      document.getElementById('status-refresh').textContent = pageLoadedAt.toLocaleTimeString(LOCALE, clock(timeFmt));
       const elapsedSec = Math.floor((now - pageLoadedAt) / 1000);
       const remainingSec = Math.max(0, REFRESH_INTERVAL_SEC - elapsedSec);
       const paused = refreshPaused();
@@ -1969,7 +1978,7 @@ def render_dashboard_html(
       }}
       const latestEl = document.getElementById('status-latest');
       if (latestDataAt && !isNaN(latestDataAt)) {{
-        latestEl.textContent = latestDataAt.toLocaleTimeString(LOCALE, timeFmt) + ' (' + formatAge(now - latestDataAt) + ')';
+        latestEl.textContent = latestDataAt.toLocaleTimeString(LOCALE, clock(timeFmt)) + ' (' + formatAge(now - latestDataAt) + ')';
       }} else {{
         latestEl.textContent = t('No data');
       }}
@@ -1990,6 +1999,22 @@ def render_dashboard_html(
         try {{ sessionStorage.setItem('llu_scroll_y', String(window.scrollY)); }} catch (e) {{}}
       }});
     }})();
+
+    const clockBtn = document.getElementById('clock-toggle');
+    function showClockState() {{
+      clockBtn.setAttribute('aria-pressed', String(CLOCK24));
+      clockBtn.style.background = CLOCK24 ? 'var(--accent)' : 'var(--card)';
+      clockBtn.style.color = CLOCK24 ? '#0f172a' : 'var(--muted)';
+    }}
+    showClockState();
+    clockBtn.addEventListener('click', () => {{
+      CLOCK24 = !CLOCK24;
+      try {{ localStorage.setItem('llu_clock24', CLOCK24 ? '1' : '0'); }} catch (e) {{}}
+      showClockState();
+      window.renderMealList?.();
+      applyRange(document.querySelector('.controls button.active')?.dataset.range || '24h');
+      updateStatusBar();
+    }});
 
     const initialRange = loadRangeState();
     setLang(LANG);
@@ -2232,6 +2257,26 @@ def render_dashboard_html(
       const form = document.getElementById("meal-form");
       const statusEl = document.getElementById("meal-status");
 
+      const splitRow = document.getElementById("meal-time-24h");
+      const dateInput = document.getElementById("meal-date");
+      const clockInput = document.getElementById("meal-clock");
+
+      // Show the time fields for the chosen clock, filled from timeInput.
+      function syncTimeFields() {{
+        timeInput.style.display = CLOCK24 ? "none" : "";
+        splitRow.style.display = CLOCK24 ? "flex" : "none";
+        timeInput.disabled = nowCb.checked;
+        dateInput.disabled = clockInput.disabled = nowCb.checked || !CLOCK24;
+        [dateInput.value = "", clockInput.value = ""] = timeInput.value.split("T");
+      }}
+
+      function readTimeFields() {{
+        const m = clockInput.value.match(/^([01]?\\d|2[0-3])[:.]?([0-5]\\d)$/);
+        timeInput.value = m && dateInput.value ? `${{dateInput.value}}T${{m[1].padStart(2, "0")}}:${{m[2]}}` : "";
+      }}
+      dateInput.addEventListener("input", readTimeFields);
+      clockInput.addEventListener("input", readTimeFields);
+
       function localIsoMinute() {{
         const d = new Date();
         d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
@@ -2361,8 +2406,8 @@ def render_dashboard_html(
         fillFields(combined ? {{}} : {{ ...ev, food: ev.notes }});
         setItems(combined ? ev.items : []);
         nowCb.checked = false;
-        timeInput.disabled = false;
         timeInput.value = time;
+        syncTimeFields();
       }}
 
       window.renderMealList = function () {{
@@ -2373,7 +2418,7 @@ def render_dashboard_html(
           row.style.cssText = "display:flex; align-items:center; gap:0.75rem; padding:0.35rem 0; border-bottom:1px solid var(--border);";
           const when = document.createElement("span");
           when.style.cssText = "color:var(--muted); white-space:nowrap;";
-          when.textContent = new Date(ev.t).toLocaleString(LOCALE, {{ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }});
+          when.textContent = new Date(ev.t).toLocaleString(LOCALE, clock({{ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }}));
           const what = document.createElement("span");
           what.style.cssText = "flex:1; min-width:0; overflow-wrap:anywhere;";
           what.textContent = [ev.notes, [ev.carbs_grams != null ? t("{{g}}g carbs", {{ g: ev.carbs_grams }}) : "", nutrientText(ev)].filter(Boolean).join(" · ")].filter(Boolean).join(" — ");
@@ -2507,10 +2552,10 @@ def render_dashboard_html(
         resetSearch();
         if (editing) form.reset();
         setEditing(null);
-        timeInput.disabled = nowCb.checked;
         statusEl.textContent = "";
         statusEl.style.color = "var(--muted)";
         timeInput.value = localIsoMinute();
+        syncTimeFields();
         modal.style.display = "flex";
         document.getElementById("meal-food").focus();
       }}
@@ -2543,8 +2588,8 @@ def render_dashboard_html(
           document.getElementById("meal-carbs").value = draft.carbs || "";
           NUTRIENTS.forEach(([, input], n) => {{ input.value = draft.nutrients?.[n] || ""; }});
           nowCb.checked = draft.now !== false;
-          timeInput.disabled = nowCb.checked;
           timeInput.value = draft.time || localIsoMinute();
+          syncTimeFields();
           if (draft.editing) setEditing(draft.editing);
           setItems(draft.items || []);
           modal.style.display = "flex";
@@ -2560,10 +2605,10 @@ def render_dashboard_html(
       }});
 
       nowCb.addEventListener("change", () => {{
-        timeInput.disabled = nowCb.checked;
         if (!nowCb.checked && !timeInput.value) {{
           timeInput.value = localIsoMinute();
         }}
+        syncTimeFields();
       }});
 
       form.addEventListener("submit", async (e) => {{

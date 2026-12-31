@@ -15,6 +15,7 @@ Initial project bootstrap and Milestone 1: Interactive Dashboard / Daily & Weekl
 - None.
 
 ## Recently Completed
+- [2026-12-31] Optional 24-hour clock, also for entering meal times.
 - [2026-12-31] Fixed product search hanging: new Open Food Facts search service with short timeouts.
 - [2026-12-30] Meals store optional calories, fat and protein, filled from product search; shown in the meal list, tooltip, totals and events CSV.
 - [2026-12-30] Meal search includes NEVO 2025 (dishes and unpackaged food), read from the RIVM zip in `~/Documents/.librelink`.
