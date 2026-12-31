@@ -86,4 +86,6 @@ def test_parse_glucose_meals_and_notes(tmp_path: Path) -> None:
     assert "Pannenkoeken, twee met stroop" in html
     assert "Medicijnen" in html
     assert "plugins: [targetBandPlugin, postMealHighlightPlugin]" in html
+    assert "y < toDisplayVal(TARGET_LOW))) return '#ef4444'" in html
+    assert "y > toDisplayVal(TARGET_HIGH))) return '#eab308'" in html
     assert "plugins: [postMealHighlightPlugin]" not in html

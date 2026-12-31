@@ -1555,6 +1555,13 @@ def render_dashboard_html(
         }}
       }};
 
+      // Curve colour: red below the target range, yellow above it.
+      const curveColor = (...ys) => {{
+        if (ys.some(y => y < toDisplayVal(TARGET_LOW))) return '#ef4444';
+        if (ys.some(y => y > toDisplayVal(TARGET_HIGH))) return '#eab308';
+        return '#38bdf8';
+      }};
+
       if (glucoseChart) glucoseChart.destroy();
       glucoseChart = new Chart(document.getElementById('glucoseChart'), {{
         type: 'line',
@@ -1564,15 +1571,10 @@ def render_dashboard_html(
               label: `Glucose (${{unitLabel()}})`,
               data: values,
               borderColor: '#38bdf8',
-              pointBackgroundColor: (ctx) => (ctx.parsed?.y > toDisplayVal(TARGET_HIGH) ? '#eab308' : '#38bdf8'),
-              pointBorderColor: (ctx) => (ctx.parsed?.y > toDisplayVal(TARGET_HIGH) ? '#eab308' : '#38bdf8'),
+              pointBackgroundColor: (ctx) => curveColor(ctx.parsed?.y),
+              pointBorderColor: (ctx) => curveColor(ctx.parsed?.y),
               segment: {{
-                borderColor: (ctx) => {{
-                  const y0 = ctx.p0?.parsed?.y;
-                  const y1 = ctx.p1?.parsed?.y;
-                  const limit = toDisplayVal(TARGET_HIGH);
-                  return (y0 > limit || y1 > limit) ? '#eab308' : '#38bdf8';
-                }},
+                borderColor: (ctx) => curveColor(ctx.p0?.parsed?.y, ctx.p1?.parsed?.y),
               }},
               backgroundColor: 'rgba(56, 189, 248, 0.15)',
               borderWidth: 2,

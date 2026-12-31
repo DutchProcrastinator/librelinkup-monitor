@@ -1,6 +1,7 @@
 # HANDOFF.md
 
 ## Completed
+- 2026-12-31: glucose curve turns red below 3.9 (`dashboard.py`); deployed to the LXC.
 - 2026-12-31: optional 24-hour clock toggle, also for entering meal times (`dashboard.py`, `i18n.py`, `README.md`); deployed to the LXC.
 - 2026-12-31: fixed the product search hanging on "Searching..." by moving to `search.openfoodfacts.org`; deployed.
 - 2026-12-30: optional calories, fat and protein on meals; Dutch dish aliases and NEVO 2025 in meal search; deployed.
