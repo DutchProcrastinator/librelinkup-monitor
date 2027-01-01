@@ -1,6 +1,7 @@
 # HANDOFF.md
 
 ## Completed
+- 2027-01-01: tests run on GitHub on every push and pull request (`.github/workflows/test.yml`, calls `DutchProcrastinator/workflows` `@v1` with pytest 9.1.1, Python 3.14, read-only token). Remove that file to roll back.
 - 2026-12-31: glucose curve turns red below 3.9 (`dashboard.py`); deployed to the LXC.
 - 2026-12-31: optional 24-hour clock toggle, also for entering meal times (`dashboard.py`, `i18n.py`, `README.md`); deployed to the LXC.
 - 2026-12-31: fixed the product search hanging on "Searching..." by moving to `search.openfoodfacts.org`; deployed.

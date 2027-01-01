@@ -15,6 +15,7 @@ Initial project bootstrap and Milestone 1: Interactive Dashboard / Daily & Weekl
 - None.
 
 ## Recently Completed
+- [2027-01-01] CI: tests run on push and pull request through the shared Python test workflow.
 - [2026-12-31] Glucose curve turns red below 3.9 mmol/L (it already turned yellow above 10.0).
 - [2026-12-31] Optional 24-hour clock, also for entering meal times.
 - [2026-12-31] Fixed product search hanging: new Open Food Facts search service with short timeouts.
